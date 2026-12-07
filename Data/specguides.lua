@@ -219,7 +219,7 @@ ns.SPECGUIDES.HUNTER["Beast Mastery"] = {
   rotation = {
     "Hunter's Mark, send the pet first; keep Serpent Sting up",
     "Summon Hawk on cooldown, keep 2 hawks out",
-    "Aimed Shot on cooldown (pre-cast on the pull; shares cd with Multi-Shot)",
+    "Aimed Shot on cooldown (pre-cast on the pull; shares cd with Multi-Shot and Strider Kick)",
     "Arcane Shot only while 2 hawks will stay up 6+ seconds",
     "Immolation Trap in melee range (traps work in combat, 30s cd)",
     "Rapid Fire and Bestial Wrath on cooldown",
@@ -227,7 +227,7 @@ ns.SPECGUIDES.HUNTER["Beast Mastery"] = {
   aoe = {
     "Explosive Trap on cooldown under the pack",
     "Multi-Shot on cooldown; Serpent Sting several targets",
-    "Volley for big packs; Multi-Shot while moving",
+    "Volley for big packs (30s cd since Dec 4); Multi-Shot while moving",
   },
   tips = {
     "Bestial Discipline keeps 50% of Spirit regen while casting",
@@ -256,10 +256,10 @@ ns.SPECGUIDES.HUNTER["Marksmanship"] = {
   aoe = {
     "Explosive Trap and Multi-Shot on cooldown",
     "Sniper Shot; Arcane Shot only on 3 or fewer targets",
-    "Volley for big packs; Multi-Shot while moving",
+    "Volley for big packs (30s cd since Dec 4); Multi-Shot while moving",
   },
   tips = {
-    "Lone Wolf: dismiss the pet for damage in endgame PvE; bring one when solo",
+    "Lone Wolf (+15% damage since Dec 4): dismiss the pet in endgame PvE; bring one when solo",
     "Rapid Recuperation (50% regen while casting) needs Serpent Sting active",
     "Sniper Shot and Aimed Shot are expensive: watch your mana",
     "Trueshot Aura buffs ranged Attack Power for the raid",
@@ -279,11 +279,11 @@ ns.SPECGUIDES.HUNTER["Survival"] = {
     "Summon Hawk on cooldown, keep 2 out",
     "Raptor Strike on cooldown",
     "Mongoose Bite on cooldown",
-    "Strider Kick back to range, then Aimed/Arcane Shot again",
+    "Strider Kick back to range, then Arcane Shot (since Dec 4 Kick shares a cd with Aimed Shot and Multi-Shot)",
     "Rapid Fire on cooldown",
   },
   aoe = {
-    "At range: Explosive Trap, Multi-Shot, Volley",
+    "At range: Explosive Trap, Multi-Shot (not right after Strider Kick), Volley (30s cd)",
     "In melee: Explosive Trap down, Raptor Strike and Mongoose Bite",
   },
   tips = {

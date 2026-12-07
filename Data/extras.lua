@@ -325,7 +325,7 @@ ns.AddSteps{
 
   { id = "x_dungeon_xp", min = 13, max = 60, kind = "extra", optional = true,
     title = "Dungeons vs questing",
-    text = "Oct 1: dungeon quests give 50% less bonus XP. Nov 9: dungeon kill XP +50%. Run dungeons with their quests in hand and compare the trip with nearby questing. Nov 13: a mob gray to any party member gives the whole party 0 XP, so don't run with a much higher-level friend.",
+    text = "Oct 1: dungeon quests give 50% less bonus XP. Nov 9: dungeon kill XP +50%. Run dungeons with their quests in hand and compare the trip with nearby questing. Nov 13: a mob gray to any party member gives the whole party 0 XP, so don't run with a much higher-level friend. Dec 1: enemies in 50+ dungeons deal 10% more damage.",
     -- Nov 9 / Nov 13 dates: https://us.forums.blizzard.com/en/wow/t/2403040
     source = WT .. "/news/experience-from-dungeon-kills-increased-in-wow-forever/" },
 
@@ -336,8 +336,13 @@ ns.AddSteps{
 
   { id = "x_world_buffs", min = 1, max = 60, kind = "extra", optional = true,
     title = "World buffs while leveling",
-    text = "Rend's head (UBRS) gives Warchief's Blessing / Might of Stormwind. Since Nov 12 heralds also reach the Crossroads and Razor Hill (Horde) and Goldshire, Lakeshire and Sentinel Hill (Alliance). Buffs no longer work in raids and, since Nov 17, always drop on death. Since Nov 23 they stay on when you change zones.",
+    text = "Rend's head (UBRS) gives Warchief's Blessing / Might of Stormwind. Since Nov 12 heralds also reach the Crossroads and Razor Hill (Horde) and Goldshire, Lakeshire and Sentinel Hill (Alliance). Buffs no longer work in raids and, since Nov 17, always drop on death (Dire Maul Tribute buffs too since Dec 3). Since Nov 23 they stay on when you change zones.",
     source = WT .. "/news/forever-world-buffs-now-provided-in-razor-hill-goldshire-lakeshire-sentinel-hill/" },
+
+  { id = "x_tougher_world", min = 1, max = 60, kind = "extra", optional = true,
+    title = "More health, harder hits (Dec 1)",
+    text = "Stamina above 20 now gives 15 health per point (was 10), about +25% health for a leveling character. Food, bandages, healing potions and drinks restore 25% more. Outdoor enemies deal 20% more damage to match.",
+    source = "https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-december-4-2026" },
 
   { id = "x_travel", min = 1, max = 60, kind = "extra", optional = true,
     title = "Flights and hearthstone",
