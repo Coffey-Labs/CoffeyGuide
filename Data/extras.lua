@@ -85,14 +85,14 @@ ns.AddSteps{
   { id = "g_crates_a", min = 10, max = 60, kind = "gold", optional = true, faction = "Alliance",
     zone = "Redridge Mountains", map = 1433,
     title = "Waylaid Crates (Alliance)",
-    text = "Mobs drop empty Waylaid Crates (Expert from 20, Artisan from 35). Fill with cloth/ore/herbs/leather or crafts, turn in to Marcy Baker for 50 Merchant's Favor + rep (recipes). Or sell empty crates and the mats they need.",
+    text = "Mobs drop empty Waylaid Crates (Expert from 20, Artisan from 35). Fill with cloth/ore/herbs/leather or crafts, turn in to Marcy Baker for 50 Merchant's Favor + rep (recipes). Or sell empty crates and the mats they need. Since Dec 8 Craftsman's Writs are one-time quests with more rep and gold, and after Shipping Label she offers You're Hired! (3 more stocked crates: 3000 rep, 25 Favor) and Special Deliveries (3 writs: 4000 rep, 30 Favor, a Sealed Writ).",
     wp = { { 1433, 9.8, 71.0, "Marcy Baker" } },
     source = WH .. "/professions/merchants-favor/" },
 
   { id = "g_crates_h", min = 10, max = 60, kind = "gold", optional = true, faction = "Horde",
     zone = "The Barrens", map = 1413,
     title = "Waylaid Crates (Horde)",
-    text = "Mobs drop empty Waylaid Crates (Expert from 20, Artisan from 35). Fill with cloth/ore/herbs/leather or crafts, turn in to Dokimi for 50 Merchant's Favor + rep (recipes). Or sell empty crates and the mats they need.",
+    text = "Mobs drop empty Waylaid Crates (Expert from 20, Artisan from 35). Fill with cloth/ore/herbs/leather or crafts, turn in to Dokimi for 50 Merchant's Favor + rep (recipes). Or sell empty crates and the mats they need. Since Dec 8 Craftsman's Writs are one-time quests with more rep and gold, and after Shipping Label Dokimi offers You're Hired! (3 more stocked crates: 3000 rep, 25 Favor) and Special Deliveries (3 writs: 4000 rep, 30 Favor, a Sealed Writ).",
     wp = { { 1413, 50.2, 29.4, "Dokimi" } },
     source = WH .. "/professions/merchants-favor/" },
 
@@ -234,20 +234,20 @@ ns.AddSteps{
   { id = "m_paladin_warhorse_a", min = 40, max = 60, kind = "mount", optional = true, faction = "Alliance", classes = { "PALADIN" },
     zone = "Stormwind City", map = 1453,
     title = "Warhorse: Tome of Nobility",
-    text = "Free level-40 mount, no riding fee: The Tome of Nobility from Duthorian Rall (Cathedral of Light). Dwarves can also start it with Tiza Battleforge in Ironforge's Mystic Ward.",
+    text = "Free level-40 mount, no riding fee: The Tome of Nobility from Duthorian Rall (Cathedral of Light). Dwarves can also start it with Tiza Battleforge in Ironforge's Mystic Ward. If Apprentice Riding is missing after the quests, mount the Warhorse once (Dec 8 fix).",
     quests = { { "The Tome of Nobility" } },
     wp = { { 1453, 50.5, 47.5, "Duthorian Rall" }, { 1455, 27.6, 12.2, "Tiza Battleforge" } },
     source = WH .. "/classes/paladin/quests/" },
 
   { id = "m_paladin_warhorse_h", min = 40, max = 60, kind = "mount", optional = true, faction = "Horde", classes = { "PALADIN" },
     title = "Forsaken Warhorse",
-    text = "Forsaken Paladins have their own free mount quests (no riding fee). Sources have not confirmed the level-40 giver yet: ask your Paladin trainer at 40.",
+    text = "Forsaken Paladins have their own free mount quests (no riding fee). Sources have not confirmed the level-40 giver yet: ask your Paladin trainer at 40. If Apprentice Riding is missing after the quests, mount the Warhorse once (Dec 8 fix).",
     source = WH .. "/gold/" },
 
   { id = "m_warlock_felsteed", min = 40, max = 60, kind = "mount", optional = true, classes = { "WARLOCK" },
     zone = "The Barrens", map = 1413,
     title = "Felsteed: Strahad Farsan",
-    text = "Free level-40 mount: your Warlock trainer sends you to Strahad Farsan in Ratchet for Summon Felsteed. If riding skill is missing after the quest, summon the Felsteed once (Nov 9 fix).",
+    text = "Free level-40 mount: your Warlock trainer sends you to Strahad Farsan in Ratchet for Summon Felsteed. If riding skill is missing after the quest, summon the Felsteed once (Nov 9 and Dec 8 fixes).",
     quests = { { "Summon Felsteed" } },
     wp = { { 1413, 62.6, 35.5, "Strahad Farsan" } },
     source = WH .. "/classes/warlock/quests/" },
@@ -325,7 +325,7 @@ ns.AddSteps{
 
   { id = "x_dungeon_xp", min = 13, max = 60, kind = "extra", optional = true,
     title = "Dungeons vs questing",
-    text = "Oct 1: dungeon quests give 50% less bonus XP. Nov 9: dungeon kill XP +50%. Run dungeons with their quests in hand and compare the trip with nearby questing. Nov 13: a mob gray to any party member gives the whole party 0 XP, so don't run with a much higher-level friend. Dec 1: enemies in 50+ dungeons deal 10% more damage.",
+    text = "Oct 1: dungeon quests give 50% less bonus XP. Nov 9: dungeon kill XP +50%. Run dungeons with their quests in hand and compare the trip with nearby questing. Nov 13: a mob gray to any party member gives the whole party 0 XP, so don't run with a much higher-level friend. Dec 1: enemies in 50+ dungeons deal 10% more damage. Dec 7: boss Bind-on-Pickup loot, including the Dire Maul Tribute chest, only goes to players present at the kill.",
     -- Nov 9 / Nov 13 dates: https://us.forums.blizzard.com/en/wow/t/2403040
     source = WT .. "/news/experience-from-dungeon-kills-increased-in-wow-forever/" },
 
@@ -343,6 +343,11 @@ ns.AddSteps{
     title = "More health, harder hits (Dec 1)",
     text = "Stamina above 20 now gives 15 health per point (was 10), about +25% health for a leveling character. Food, bandages, healing potions and drinks restore 25% more. Outdoor enemies deal 20% more damage to match.",
     source = "https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-december-4-2026" },
+
+  { id = "x_talent_refund_dec7", min = 10, max = 60, kind = "extra", optional = true, classes = { "PRIEST", "HUNTER" },
+    title = "Talent refund (Dec 7)",
+    text = "Some Priest and Hunter talents left over from Forever's early development were removed and their points refunded. Open your talents and spend any free points.",
+    source = "https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-december-8-2026" },
 
   { id = "x_travel", min = 1, max = 60, kind = "extra", optional = true,
     title = "Flights and hearthstone",

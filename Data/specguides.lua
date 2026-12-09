@@ -140,6 +140,7 @@ ns.SPECGUIDES.PALADIN["Holy"] = {
     "Coordinate Auras and Blessings (Kings, Might, Wisdom) with other Paladins",
     "Idle: Seal of Righteousness, Judgement, Holy Strike, Consecration, Exorcism",
     "Undead: Cannibalize restores mana in Forever, not only health",
+    "Dec 7: Holy Shock heals 20% more and Oath of Light is about 50% stronger",
   },
   source = "https://www.icy-veins.com/wow-forever/holy-paladin-healer-pve-rotation-cooldowns-abilities",
   -- also: https://www.warcrafttavern.com/forever/guides/holy-paladin/ , https://topbuilds.gg/wow-forever/healer-tier-list/
@@ -170,6 +171,8 @@ ns.SPECGUIDES.PALADIN["Protection"] = {
     "Reckoning: let a weak mob stack 4 extra attacks, release them on the boss pull",
     "Solo leveling: use Seal of Righteousness so Judgement does not pull extra mobs",
     "No interrupt; Voice of Truth (lvl 20) makes you immune to silence/interrupts",
+    "Dec 7: Righteous Fury +80% threat (was 33%), Improved Righteous Fury -4/8/12% damage taken",
+    "Dec 7: Seal of Fury turns all its damage into an absorb (was half); Seal/Judgement of Fury and Holy Shield deal ~18% less",
   },
   source = "https://www.icy-veins.com/wow-forever/protection-paladin-tank-pve-rotation-cooldowns-abilities",
   -- also: https://www.warcrafttavern.com/forever/guides/protection-paladin/ , https://wowhandbook.com/classes/paladin/leveling/
@@ -235,6 +238,7 @@ ns.SPECGUIDES.HUNTER["Beast Mastery"] = {
     "Don't spend hawk, trap and Sting on a mob about to die: wasted mana",
     "Scorpid Sting is now -2% hit for 20s (does not stack with Insect Swarm)",
     "Tranquilizing Shot removes Enrage/Frenzy; Feign Death drops aggro",
+    "Dec 8: pets have 25% more health and Mend Pet heals 25% more; pet melee is 20% lower (bug fix) and pet hit follows your ranged hit",
   },
   source = "https://www.warcrafttavern.com/forever/guides/beast-mastery-hunter/",
   -- also: https://www.icy-veins.com/wow-forever/beast-mastery-hunter-ranged-dps-pve-rotation-cooldowns-abilities , https://wowhandbook.com/classes/hunter/leveling/
@@ -290,6 +294,7 @@ ns.SPECGUIDES.HUNTER["Survival"] = {
     "Resourcefulness: 50% regen while casting after a crit (pairs with Lethal Attacks)",
     "Movement interrupts Auto Shot: time your melee trips",
     "Improved Tracking: keep the matching tracking up for bonus damage",
+    "Dec 8: pets have 25% more health and Mend Pet heals 25% more; pet melee is 20% lower (bug fix)",
   },
   source = "https://www.icy-veins.com/wow-forever/survival-hunter-melee-dps-pve-rotation-cooldowns-abilities",
   -- also: https://www.warcrafttavern.com/forever/guides/survival-hunter/
@@ -322,6 +327,8 @@ ns.SPECGUIDES.ROGUE["Assassination"] = {
     "Energy regen is smooth (1 per 0.1s); never build at 5 Combo Points",
     "Thistle Tea for a burst of Energy; Feint now drops twice the threat",
     "Sources differ on Rupture: Icy Veins keeps it up on long fights, WT skips it",
+    "Dec 7: Mutilate deals 100% weapon damage and +50% to poisoned targets (was 90% / +20%)",
+    "Dec 7: Deadly Poison +35%, Instant Poison +20%, Garrote and Rupture +18%, Eviscerate +11%",
   },
   source = "https://www.warcrafttavern.com/forever/guides/assassination-rogue/",
   -- also: https://www.icy-veins.com/wow-forever/assassination-rogue-melee-dps-pve-rotation-cooldowns-abilities
@@ -350,6 +357,7 @@ ns.SPECGUIDES.ROGUE["Combat"] = {
     "Replace the starter dagger with a sword, mace, axe or fist weapon ASAP",
     "Sap no longer breaks Stealth; Distract also lowers enemy stealth detection",
     "Shank (24) and Flash of Steel (37) are your extra Energy sources",
+    "Dec 7: Aggression gives Eviscerate and Sinister Strike +10/20/30% (was 5/10/15%); Eviscerate +11%, poisons +20-35%",
   },
   source = "https://www.warcrafttavern.com/forever/guides/combat-rogue/",
   -- also: https://www.icy-veins.com/wow-forever/combat-rogue-melee-dps-pve-rotation-cooldowns-abilities , https://wowhandbook.com/classes/rogue/leveling/
@@ -378,6 +386,8 @@ ns.SPECGUIDES.ROGUE["Subtlety"] = {
     "Stand behind the boss: frontal dodge/parry penalties are high",
     "Master of Deception helps sneak past dangerous mobs",
     "Keep Rupture and Garrote near 100% uptime (bleeds ignore armor)",
+    "Dec 7: Hemorrhage deals 145% weapon damage (210% with a dagger) and makes your Rupture and Garrote deal 40% more (was 15%); both also +18%",
+    "Dec 7: Boot Knife procs make your next finisher cost 10 less Energy; Death Mark stores 50% more damage",
   },
   source = "https://www.icy-veins.com/wow-forever/subtlety-rogue-melee-dps-pve-rotation-cooldowns-abilities",
   -- also: https://www.warcrafttavern.com/forever/guides/subtlety-rogue/
@@ -468,6 +478,7 @@ ns.SPECGUIDES.PRIEST["Shadow Magic"] = {
     "Avoid long heals: they stop regen and drop Shadowform (42)",
     "Devouring Contagion can spread Devouring Plague",
     "Undead: Dark Sacrifice turns health into mana",
+    "Dec 7: Shadow Weaving 3% Shadow damage per stack (was 2%); Improved Mind Flay +18/25% per tick (was 10/20%)",
   },
   source = "https://www.warcrafttavern.com/forever/guides/shadow-priest/",
   -- also: https://www.icy-veins.com/wow-forever/shadow-priest-ranged-dps-pve-rotation-cooldowns-abilities , https://wowhandbook.com/classes/priest/leveling/
@@ -482,7 +493,7 @@ ns.SPECGUIDES.SHAMAN = ns.SPECGUIDES.SHAMAN or {}
 ns.SPECGUIDES.SHAMAN["Elemental Combat"] = {
   role = "Caster DPS",
   best = { leveling = false, dungeons = false, raid = false, pvp = false },
-  summary = "Lightning caster: Lightning Bolt and Chain Lightning with Lightning Overload duplicates, Call of Thunder crit and Lightning Mastery bursts, plus Flame Shock. Good AoE and group buffs, but mana can run short.",
+  summary = "Lightning caster: Lightning Bolt and Chain Lightning with Lightning Overload duplicates, Call of Thunder crit and Lightning Mastery bursts, plus Flame Shock. Good AoE and group buffs; since Dec 7 Call of Thunder halves Lightning Bolt and Chain Lightning mana costs.",
   stats = "Spell Power > Hit (17%) > Crit > Intellect > Mp5",
   rotation = {
     "Pre-place totems with Call of the Elements (Searing Totem last)",
@@ -499,6 +510,7 @@ ns.SPECGUIDES.SHAMAN["Elemental Combat"] = {
   },
   tips = {
     "Lava Burst was removed in beta; Call of Thunder (+5% Lightning crit) took its place",
+    "Dec 7: Call of Thunder also halves Lightning Bolt and Chain Lightning mana costs; Lightning Mastery is a 2 min cooldown (was 3)",
     "Lightning Overload: 10/20/30% chance to trigger a duplicate spell",
     "Elemental Focus procs make your next spell free",
     "Water Shield returns mana from crits; Mana Tide Totem for long fights",
@@ -534,6 +546,7 @@ ns.SPECGUIDES.SHAMAN["Enhancement"] = {
     "Since Nov 10 weapon imbues and weapon totems stack: Windfury Weapon and Windfury Totem both proc",
     "Stormstrike: 100% weapon damage, 8s cooldown (Nov 10)",
     "Maelstrom Weapon: 20% per stack, procs 6-10 times a minute by rank; melee does most of your damage",
+    "Dec 7: Maelstrom Weapon also gives +1-9% spell hit, and each stack +3-15% Lightning Bolt damage (by rank)",
     "Mental Dexterity turns 33/66/100% of Intellect into Attack Power (was 50/100/150%); Strength first",
   },
   source = "https://www.icy-veins.com/wow-forever/enhancement-shaman-melee-dps-pve-rotation-cooldowns-abilities",
@@ -692,6 +705,7 @@ ns.SPECGUIDES.WARLOCK["Affliction"] = {
     "Leveling: Corruption everything, wand before 30, then Drain Life tank; Fear the 2nd mob",
     "Pets: Voidwalker 10-19, Succubus/Incubus from 20, Felhunter vs casters",
     "Keep a Limited Invulnerability Potion for Hellfire pulls",
+    "Dec 8: demons have 25% more health and Health Funnel heals 25% more; demon melee is 20% lower (bug fix)",
   },
   source = "https://www.warcrafttavern.com/forever/guides/affliction-warlock/",
   -- also: https://www.icy-veins.com/wow-forever/affliction-warlock-ranged-dps-pve-rotation-cooldowns-abilities , https://wowhandbook.com/classes/warlock/leveling/
@@ -723,6 +737,7 @@ ns.SPECGUIDES.WARLOCK["Demonology"] = {
     "Demons scale with your stats in Forever",
     "Leveling (15/31/5): pet + Corruption, wand, Drain Soul before kills for Soul Harvest",
     "Leveling stats: Spirit, then Stamina over Intellect (health is mana via Life Tap)",
+    "Dec 8: demons have 25% more health and Health Funnel heals 25% more; demon melee is 20% lower (bug fix)",
   },
   source = "https://www.warcrafttavern.com/forever/guides/demonology-warlock/",
   -- also: https://www.icy-veins.com/wow-forever/demonology-warlock-ranged-dps-pve-rotation-cooldowns-abilities
@@ -814,6 +829,8 @@ ns.SPECGUIDES.DRUID["Feral Combat"] = {
     "Potions, racials and most doors work in form; Tiger's Fury is gone",
     "Leveling: Shred (Ravage from 32) from Stealth, Rake + Faerie Fire, Bite at 5 CP",
     "Leveling: Bear Form for bad pulls; save shapeshifts, not mana",
+    "Dec 7 bear tuning: Lacerate 20% weapon damage per stack (was 10%), Natural Reaction 2-10% dodge, Thick Hide 1/2/3 armor per level",
+    "Dec 7: Maul, Lacerate and Primal Bite generate less threat than before",
   },
   source = "https://www.icy-veins.com/wow-forever/feral-druid-melee-dps-and-tank-pve-rotation-cooldowns-abilities",
   -- also: https://www.warcrafttavern.com/forever/guides/feral-druid/ , https://wowhandbook.com/classes/druid/leveling/
