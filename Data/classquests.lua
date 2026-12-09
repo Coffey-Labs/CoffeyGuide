@@ -192,7 +192,7 @@ ns.AddSteps{
 
   { id = "c_pal_u_wolfsbane3", min = 22, max = 26, title = "Paladin: Wolfsbane 3",
     zone = "Hillsbrad / Silverpine", map = SILVERPINE, kind = "class",
-    text = "Trevan Rol > Ott in Tarren Mill forges the blade > Moonsilver Blade back to Trevan. Train Two-Handed Swords, equip the blade (its hit breaks his shield) and kill Old Fire-Eye (lvl 25 elite) near the Gilneas gate. Lumina gives Wolfsbane.",
+    text = "Trevan Rol > Ott in Tarren Mill forges the blade > Moonsilver Blade back to Trevan. Train Two-Handed Swords, equip the blade (its hit breaks his shield) and kill Old Fire-Eye (lvl 25 elite) near the Gilneas gate. Lumina gives Wolfsbane. Lost the blade? Ott sells a replacement (Dec 8).",
     races = { "Scourge" }, classes = { "PALADIN" },
     quests = { { "An Underrated Talent", 95111 }, { "Ott's Masterwork", 95125 }, { "The Moonsilver Blade", 95126 },
                { "Old Fire-Eye", 95140 } },
