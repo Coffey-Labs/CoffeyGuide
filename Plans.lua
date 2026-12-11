@@ -256,13 +256,22 @@ Compute = function(step)
     if s.quest and s.quest[2] then names[s.quest[2]] = s.quest[1] end
   end
   local level = ns.player.level or 1
+  local turninAt = {}
+  for i, s in ipairs(plan) do
+    if s.act == "turnin" and keyAt[i] then turninAt[keyAt[i]] = i end
+  end
   for i, s in ipairs(plan) do
     if s.act == "accept" and not doneAt[i] and keyAt[i] then
       local why = ns.SubWaiting(s, names)
       if why then
+        -- An unfinished prerequisite only clears "soon" if it's in the log and this plan has
+        -- its open turn-in; otherwise nothing here would ever clear the wait.
         local soon = not (s.lvl and level < s.lvl - 1)
         for _, id in ipairs(s.after or {}) do
-          if not ns.IsQuestDone({ nil, id }) and not ns.IsQuestActive({ nil, id }) then soon = false end
+          if not ns.IsQuestDone({ nil, id }) then
+            local t = turninAt[id]
+            if not (ns.IsQuestActive({ nil, id }) and t and not doneAt[t]) then soon = false end
+          end
         end
         waitQ[keyAt[i]] = soon and "soon" or "later"
         waiting[i] = why
@@ -277,10 +286,7 @@ Compute = function(step)
     end
   end
   -- Where each quest really opens up: after the last turn-in of any quest it needs.
-  local turninAt, effPos = {}, {}
-  for i, s in ipairs(plan) do
-    if s.act == "turnin" and keyAt[i] then turninAt[keyAt[i]] = i end
-  end
+  local effPos = {}
   for k, p in pairs(firstPos) do effPos[k] = p end
   for i, s in ipairs(plan) do
     if s.act == "accept" and s.after and keyAt[i] then
