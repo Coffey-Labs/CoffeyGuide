@@ -1,13 +1,22 @@
--- Coffey's Leveling Guide tracker: the always-on panel showing what to do next.
--- Three layouts: compact (one action line), standard (step, next objectives, actions) and
--- detailed (everything: step text, quest checklist, a longer plan window, tips). The panel
--- grows downward from its top edge, so its title stays put while the content changes.
+-- Coffey's Leveling Guide tracker: the always-on panel answering "what do I do now?".
+-- Standard layout: the zone header with its progress in words, a NOW card (the objective to do,
+-- with Done and Show on map), THEN (the next two), one heads-up at a time, and where you go after
+-- this zone. Compact layout: just the NOW line. Zone actions live in the ⋯ menu. The panel
+-- grows downward from its top edge, so its header stays put while the content changes.
 local ADDON, ns = ...
 local UI = ns.UI
 local W = 340
 local frame
 -- Set by instance state. A manual show/compact toggle wins until the next zone change.
 local context = { hidden = false, compact = false, override = false }
+
+-- A signature spell icon per class: the faint watermark in the NOW card (class flair).
+local CLASS_MARK = {
+  WARRIOR = "Ability_Warrior_BattleShout", PALADIN = "Spell_Holy_HolyBolt", HUNTER = "Ability_Marksmanship",
+  ROGUE = "Ability_Stealth", PRIEST = "Spell_Holy_PowerWordShield", SHAMAN = "Spell_Nature_Lightning",
+  MAGE = "Spell_Frost_FrostBolt02", WARLOCK = "Spell_Shadow_ShadowBolt", DRUID = "Ability_Druid_CatForm",
+}
+local CHECK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12:12:0:0|t "
 
 ---------------------------------------------------------------------------
 -- Position
@@ -30,19 +39,260 @@ local function ApplyPos()
   else frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -60, -230) end
 end
 
-local function KindIcon(step)
-  if step.kind == "class" then return nil end
-  return ns.KIND_ICONS[step.kind] or ns.KIND_ICONS.quest
-end
-
 local function IsCompact() return ns.db.compact or (context.compact and not context.override) end
-local function Detailed() return ns.db.density == "detailed" and not IsCompact() end
+local function Flair() return ns.db.classFlair ~= false end
 
 local function Plain(text) return (text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") end
+local function Gold(text) return "|cffffd100" .. text .. "|r" end
+
+-- How far through the zone, in words.
+local function ProgressWords(f)
+  if f >= 1 then return "done" end
+  if f < 0.12 then return "just started" end
+  if f < 0.37 then return "a quarter done" end
+  if f < 0.62 then return "half done" end
+  if f < 0.87 then return "three quarters done" end
+  return "almost done"
+end
+
+-- A plan row as a headline and a second line. Accept and turn-in rows: the verb and quest, then
+-- who and the note. Other rows: the text up to the first semicolon, then the rest.
+local function Split(s)
+  local name = s.quest and s.quest[1]
+  if (s.act == "accept" or s.act == "turnin") and name then
+    local head = (s.act == "accept" and "Accept " or "Turn in ") .. Gold(name)
+    local who = s.npc and ((s.act == "accept" and "From " or "At ") .. s.npc) or nil
+    local note = s.text and s.text ~= "" and s.text or nil
+    return head, (who and note) and (who .. ". " .. note) or who or note
+  end
+  local text = Plain(ns.SubText(s))
+  local a, b = text:match("^(.-);%s*(.+)$")
+  if a and #a > 0 then return a, b:sub(1, 1):upper() .. b:sub(2) end
+  return text, nil
+end
 
 ---------------------------------------------------------------------------
 -- Construction
 ---------------------------------------------------------------------------
+local function Tex(parent, layer)
+  local t = parent:CreateTexture(nil, layer or "ARTWORK")
+  t:SetTexture("Interface\\Buttons\\WHITE8X8")
+  return t
+end
+
+local function BuildFlair()
+  -- Corner brackets: two thin strokes per corner.
+  frame.corners = {}
+  local L, T = 16, 2
+  for _, c in ipairs({ { "TOPLEFT", 1, -1 }, { "TOPRIGHT", -1, -1 }, { "BOTTOMLEFT", 1, 1 }, { "BOTTOMRIGHT", -1, 1 } }) do
+    local h = Tex(frame, "OVERLAY"); h:SetSize(L, T); h:SetPoint(c[1], c[2], c[3])
+    local v = Tex(frame, "OVERLAY"); v:SetSize(T, L); v:SetPoint(c[1], c[2], c[3])
+    UI.AccentTexture(h, 0.95); UI.AccentTexture(v, 0.95)
+    frame.corners[#frame.corners + 1] = h; frame.corners[#frame.corners + 1] = v
+  end
+  -- Ornament rule under the header: a line fading out both ways with a diamond in the middle.
+  local rule = CreateFrame("Frame", nil, frame)
+  rule:SetSize(W - 40, 7)
+  rule.left = Tex(rule); rule.left:SetPoint("LEFT"); rule.left:SetPoint("RIGHT", rule, "CENTER", -6, 0); rule.left:SetHeight(1)
+  rule.right = Tex(rule); rule.right:SetPoint("RIGHT"); rule.right:SetPoint("LEFT", rule, "CENTER", 6, 0); rule.right:SetHeight(1)
+  rule.dia = Tex(rule, "OVERLAY"); rule.dia:SetSize(5, 5); rule.dia:SetPoint("CENTER")
+  if rule.dia.SetRotation then rule.dia:SetRotation(math.rad(45)) end
+  UI.AccentTexture(rule.dia, 0.95)
+  function rule:Paint()
+    local r, g, b = UI.Accent()
+    UI.Gradient(self.left, "HORIZONTAL", { r, g, b, 0 }, { r, g, b, 0.8 })
+    UI.Gradient(self.right, "HORIZONTAL", { r, g, b, 0.8 }, { r, g, b, 0 })
+  end
+  frame.rule = rule
+  -- Crest ring: a class-colored disc just behind the round class icon.
+  frame.ring = frame:CreateTexture(nil, "BORDER")
+  frame.ring:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+end
+
+local function MenuRow(menu, i)
+  local r = menu.rows[i]
+  if r then return r end
+  r = CreateFrame("Button", nil, menu)
+  r:SetSize(200, 20)
+  r.bg = r:CreateTexture(nil, "BACKGROUND"); r.bg:SetAllPoints(); r.bg:SetColorTexture(1, 1, 1, 0)
+  r.text = UI.Text(r, "GameFontHighlightSmall"); r.text:SetPoint("LEFT", 10, 0); r.text:SetWidth(184)
+  if r.text.SetMaxLines then r.text:SetMaxLines(1) end
+  r:SetScript("OnEnter", function(self) if self.fn then self.bg:SetColorTexture(1, 1, 1, 0.08) end end)
+  r:SetScript("OnLeave", function(self) self.bg:SetColorTexture(1, 1, 1, 0) end)
+  r:SetScript("OnClick", function(self)
+    if not self.fn then return end
+    menu:Hide()
+    self.fn()
+  end)
+  menu.rows[i] = r
+  return r
+end
+
+local function BuildMenu()
+  local menu = UI.Panel(nil, UIParent, 200, 100)
+  menu:SetFrameStrata("DIALOG")
+  menu:SetClampedToScreen(true)
+  menu.rows = {}
+  menu:Hide()
+  -- A click anywhere else closes it.
+  local catcher = CreateFrame("Button", nil, UIParent)
+  catcher:SetAllPoints(UIParent)
+  catcher:SetFrameStrata("DIALOG")
+  catcher:SetFrameLevel(math.max(0, menu:GetFrameLevel() - 1))
+  catcher:RegisterForClicks("AnyUp")
+  catcher:SetScript("OnClick", function() menu:Hide() end)
+  catcher:Hide()
+  menu:SetScript("OnShow", function() catcher:Show() end)
+  menu:SetScript("OnHide", function() catcher:Hide() end)
+  frame.menu = menu
+end
+
+-- Toggle the menu, or (rebuild = true) refresh its items in place while it's open.
+local function OpenMenu(rebuild)
+  local menu = frame.menu
+  if menu:IsShown() and not rebuild then menu:Hide(); return end
+  local idx, cur = ns.ViewIndex(), ns.CurrentIndex()
+  local step = ns.route[idx]
+  if not step then menu:Hide(); return end
+  local plan, now, near = ns.NowRow(step)
+  local state = ns.StepState(step)
+  local items = {}
+  local function head(t) items[#items + 1] = { text = "|cff808080" .. t:upper() .. "|r" } end
+  local function item(t, fn) items[#items + 1] = { text = t, fn = fn } end
+  if near then
+    head("This objective")
+    item("Later (back to the plan)", function() ns.SnoozeNearby() end)
+  elseif plan and now then
+    head("This objective")
+    item("Skip it", function() ns.MarkSub(step, plan[now], true) end)
+  end
+  head(step.title or "This step")
+  if ns.char.done[step.id] or ns.char.skip[step.id] then
+    item("Undo done / skipped", function() ns.ToggleDone(step) end)
+  else
+    item("Mark the zone done", function() ns.ToggleDone(step) end)
+    if not state or state == "behind" then item("Skip the zone", function() ns.Skip(step) end) end
+  end
+  if idx > 1 then item("Look at the previous step", function() ns.SetView(idx - 1) end) end
+  if idx < #ns.route then item("Look at the next step", function() ns.SetView(idx + 1) end) end
+  if idx ~= cur then item(ns.C("cur") .. "Back to the current step|r", function() ns.SetView(nil) end) end
+  head("Tracker")
+  item(IsCompact() and "Full tracker" or "Compact tracker", function() ns.Fire("ToggleCompact") end)
+  item("Open the full guide", function() ns.Fire("OpenGuide") end)
+  item("Hide the tracker", function() frame:Hide(); ns.char.hidden = true end)
+
+  local y = 6
+  for i, it in ipairs(items) do
+    local r = MenuRow(menu, i)
+    r.fn = it.fn
+    r.text:SetText(it.text)
+    r:SetHeight(it.fn and 20 or 18)
+    r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y)
+    r:Show()
+    y = y + r:GetHeight()
+  end
+  for i = #items + 1, #menu.rows do menu.rows[i]:Hide() end
+  menu:SetHeight(y + 6)
+  -- Match the tracker's scale; the menu is parented to UIParent so the tracker can't clip it.
+  local fs, us = frame:GetEffectiveScale(), UIParent:GetEffectiveScale()
+  if fs and us and us > 0 then menu:SetScale(fs / us) end
+  menu:ClearAllPoints(); menu:SetPoint("TOPRIGHT", frame.dots, "BOTTOMRIGHT", 0, -2)
+  menu:Show()
+  menu.stepID = step.id
+end
+
+-- THEN rows: a checkbox (click to toggle), the row itself sets a waypoint.
+local function ThenRow(i)
+  local r = frame.trows[i]
+  if r then return r end
+  r = CreateFrame("Button", nil, frame)
+  r:SetSize(W - 24, 18)
+  r.box = CreateFrame("Button", nil, r)
+  r.box:SetSize(13, 13); r.box:SetPoint("TOPLEFT", 0, -2)
+  r.box.tex = r.box:CreateTexture(nil, "ARTWORK"); r.box.tex:SetAllPoints()
+  UI.Hover(r.box, 0.15)
+  r.box:SetScript("OnClick", function()
+    local step = ns.route[ns.ViewIndex()]
+    if step and r.s then ns.MarkSub(step, r.s, not ns.SubDone(step, r.s)) end
+  end)
+  UI.Tooltip(r.box, "Done?", "Click to mark this objective done or not done.")
+  r.text = UI.Text(r, "GameFontHighlightSmall")
+  r.text:SetPoint("TOPLEFT", r.box, "TOPRIGHT", 6, 0)
+  r.text:SetWidth(W - 48)
+  r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  r:SetScript("OnClick", function(self, button)
+    local step = ns.route[ns.ViewIndex()]
+    if not step or not self.s then return end
+    if button == "RightButton" then ns.MarkSub(step, self.s, not ns.SubDone(step, self.s))
+    else ns.Fire("SetWaypoints", { id = step.id .. ":manual", title = step.title, wp = ns.SubWaypoints(self.s) }, true) end
+  end)
+  UI.Tooltip(r, function() return r.s and ns.SubText(r.s) or (r.label or "") end, function()
+    if not r.s then return {} end
+    return { "Click: waypoint to this objective", "Checkbox or right-click: mark done / not done" }
+  end)
+  frame.trows[i] = r
+  return r
+end
+
+-- The single heads-up line below THEN (talent, class quest left open, attunement).
+local function BuildHeadsUp()
+  local h = CreateFrame("Button", nil, frame)
+  h:SetSize(W - 20, 22)
+  h.icon = UI.Icon(h, 18); h.icon:SetPoint("LEFT", 0, 0)
+  h.border = UI.IconBorder(h.icon)
+  h.text = UI.Text(h, "GameFontHighlightSmall")
+  h.text:SetPoint("LEFT", h.icon, "RIGHT", 6, 0); h.text:SetWidth(W - 110)
+  if h.text.SetMaxLines then h.text:SetMaxLines(2) end
+  h.btn = UI.Button(h, "", 62, function() if h.onClick then h.onClick() end end)
+  h.btn:SetHeight(20); h.btn:SetPoint("RIGHT", 0, 0)
+  h:SetScript("OnClick", function() if h.onClick then h.onClick() end end)
+  h:SetScript("OnEnter", function(self)
+    if not (self.tipTitle and GameTooltip) then return end
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetText(self.tipTitle, 1, 0.82, 0)
+    for _, l in ipairs(self.tipLines or {}) do GameTooltip:AddLine(l, 0.85, 0.85, 0.85, true) end
+    GameTooltip:Show()
+  end)
+  h:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  frame.heads = h
+end
+
+local function BuildNow()
+  local now = CreateFrame("Frame", nil, frame)
+  now:SetSize(W - 20, 80)
+  if now.SetClipsChildren then now:SetClipsChildren(true) end
+  now.bg = now:CreateTexture(nil, "BACKGROUND"); now.bg:SetAllPoints(); UI.AccentTexture(now.bg, 0.10)
+  now.edge = now:CreateTexture(nil, "BORDER"); now.edge:SetPoint("TOPLEFT"); now.edge:SetPoint("BOTTOMLEFT"); now.edge:SetWidth(2)
+  UI.AccentTexture(now.edge, 0.95)
+  now.mark = now:CreateTexture(nil, "BORDER")
+  now.mark:SetSize(110, 110); now.mark:SetPoint("BOTTOMRIGHT", 26, -30)
+  now.mark:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  now.label = UI.Text(now, "GameFontNormalSmall")
+  now.label:SetPoint("TOPLEFT", 12, -8)
+  now.icon = UI.Icon(now, 16); now.icon:SetPoint("TOPLEFT", 12, -24)
+  now.head = UI.Text(now, "GameFontHighlight")
+  now.head:SetPoint("TOPLEFT", now.icon, "TOPRIGHT", 6, 1); now.head:SetWidth(W - 112)
+  now.sub = UI.Text(now, "GameFontHighlightSmall")
+  now.sub:SetPoint("TOPLEFT", now.head, "BOTTOMLEFT", 0, -3); now.sub:SetWidth(W - 112)
+  now.sub:SetTextColor(0.72, 0.72, 0.72)
+  if now.sub.SetMaxLines then now.sub:SetMaxLines(4) end
+  now.count = UI.Text(now, "GameFontNormal")
+  now.count:SetPoint("TOPRIGHT", -10, -22); now.count:SetJustifyH("RIGHT")
+  now.done = UI.Button(now, CHECK .. "Done", 70, function()
+    if now.onDone then now.onDone() end
+  end, "primary")
+  UI.Tooltip(now.done, "Done", function()
+    return { now.whole and "Mark this step done. Undo is in the menu (top right)." or "Mark this objective done.",
+      "Key binding: Options > Keybindings > AddOns." }
+  end)
+  now.map = UI.Button(now, "Show on map", 92, function() ns.Fire("WaypointCurrent", true) end)
+  UI.Tooltip(now.map, "Show on map", "Waypoint, map pin and arrow for this objective.")
+  now.later = UI.Button(now, "Later", 56, function() ns.SnoozeNearby() end)
+  UI.Tooltip(now.later, "Later", "Back to the plan. It comes back when you return here, or when the plan reaches it.")
+  for _, b in ipairs({ now.done, now.map, now.later }) do b:SetHeight(20) end
+  frame.now = now
+end
+
 local function Create()
   frame = UI.Panel("CoffeyGuideTracker", UIParent, W, 200)
   frame:SetFrameStrata("MEDIUM")
@@ -54,33 +304,28 @@ local function Create()
   UI.Style(frame, ns.db.bgAlpha)
   ApplyPos()
 
-  -- Header: class icon, identity, buttons.
-  frame.classIcon = frame:CreateTexture(nil, "ARTWORK")
-  frame.classIcon:SetSize(26, 26)
-  frame.classIcon:SetPoint("TOPLEFT", 10, -9)
-  frame.who = UI.Text(frame, "GameFontNormal")
-  frame.who:SetPoint("TOPLEFT", frame.classIcon, "TOPRIGHT", 6, -1)
-  frame.who:SetWidth(W - 150)
-  frame.spec = UI.Text(frame, "GameFontHighlightSmall")
-  frame.spec:SetPoint("TOPLEFT", frame.who, "BOTTOMLEFT", 0, -2)
-  frame.spec:SetWidth(W - 150)
+  BuildFlair()
+
+  -- Header: class crest, zone, its band and progress, ⋯ and ×.
+  frame.crest = frame:CreateTexture(nil, "ARTWORK")
+  frame.crest:SetSize(24, 24)
+  frame.ring:SetPoint("TOPLEFT", frame.crest, "TOPLEFT", -2, 2)
+  frame.ring:SetPoint("BOTTOMRIGHT", frame.crest, "BOTTOMRIGHT", 2, -2)
+  frame.title = UI.Text(frame, "GameFontNormalLarge")
+  if frame.title.SetMaxLines then frame.title:SetMaxLines(1) end
+  frame.band = UI.Text(frame, "GameFontHighlightSmall")
+  frame.band:SetWidth(W - 100)
 
   local close = UI.CloseButton(frame, function() frame:Hide(); ns.char.hidden = true end)
   UI.Tooltip(close, "Hide tracker", "Bring it back with /cguide, the minimap button or a key binding.")
+  frame.close = close
+  frame.dots = UI.Glyph(frame, 20, "dots", "More", "Zone actions, earlier and later steps, compact tracker and the full guide.", function() OpenMenu() end)
+  frame.dots:SetPoint("RIGHT", close, "LEFT", -2, 0)
 
-  frame.minBtn = UI.Glyph(frame, 20, "plus", "Compact",
-    "Switch between the compact tracker (just the next action) and the full one.",
-    function() ns.Fire("ToggleCompact") end)
-  frame.minBtn:SetPoint("RIGHT", close, "LEFT", -2, 0)
-  frame.guideBtn = UI.IconButton(frame, 20, "Interface\\Icons\\INV_Misc_Book_09", "Full guide",
-    "Route, quest log, talents and spec guide, gear, professions, gold and extras.", function() ns.Fire("OpenGuide") end)
-  frame.guideBtn:SetPoint("RIGHT", frame.minBtn, "LEFT", -4, 0)
-  frame.guideBtn.border = UI.IconBorder(frame.guideBtn.icon)
+  -- Zone progress bar.
+  frame.bar = UI.Bar(frame, W - 20, 4)
 
-  -- Progress bar (a thin strip at the bottom in compact mode).
-  frame.bar = UI.Bar(frame, W - 20, 14)
-
-  -- Suggestion / undo banner.
+  -- Suggestion / undo banner (the heads-up slot when it applies; it sits above NOW).
   local bn = CreateFrame("Frame", nil, frame)
   bn:SetSize(W - 20, 44)
   bn.bg = bn:CreateTexture(nil, "BACKGROUND"); bn.bg:SetAllPoints(); UI.AccentTexture(bn.bg, 0.12)
@@ -97,93 +342,26 @@ local function Create()
   bn.yes:SetHeight(20); bn.no:SetHeight(20)
   frame.banner = bn
 
-  -- Step card.
-  frame.kindIcon = UI.Icon(frame, 36)
-  frame.kindBorder = UI.IconBorder(frame.kindIcon)
-  frame.title = UI.Text(frame, "GameFontNormalLarge")
-  frame.title:SetWidth(W - 70)
-  frame.band = UI.Text(frame, "GameFontHighlightSmall")
-  frame.band:SetWidth(W - 70)
+  BuildNow()
 
-  frame.body = UI.Text(frame, "GameFontHighlight")
-  frame.body:SetWidth(W - 24)
-  frame.body:SetSpacing(2)
+  -- THEN.
+  frame.thenLabel = UI.Text(frame, "GameFontNormalSmall")
+  frame.trows = {}
 
-  -- Quest checklist rows and quest-plan rows (pooled).
-  frame.qrows, frame.prows = {}, {}
-  frame.planHeader = UI.Text(frame, "GameFontHighlightSmall")
+  BuildHeadsUp()
 
-  -- Talent row.
-  frame.talentRow = CreateFrame("Button", nil, frame)
-  frame.talentRow:SetSize(W - 20, 22)
-  frame.talentIcon = UI.Icon(frame.talentRow, 20)
-  frame.talentIcon:SetPoint("LEFT")
-  frame.talentText = UI.Text(frame.talentRow, "GameFontHighlightSmall")
-  frame.talentText:SetPoint("LEFT", frame.talentIcon, "RIGHT", 6, 0)
-  frame.talentText:SetWidth(W - 50)
-  frame.talentRow:SetScript("OnClick", function()
-    if ToggleTalentFrame then ToggleTalentFrame() end
-  end)
-  UI.Tooltip(frame.talentRow, "Talent plan", function()
-    local b = ns.GetActiveBuild()
-    return { b and (b.name .. " - " .. (b.summary or "")) or "No build data", "Click to open your talents. The next pick glows in the talent window." }
-  end)
+  -- Footer: where you go after this zone, and the step count.
+  frame.sep = Tex(frame, "ARTWORK"); frame.sep:SetHeight(1); frame.sep:SetVertexColor(1, 1, 1, 0.08)
+  frame.after = CreateFrame("Button", nil, frame)
+  frame.after:SetSize(W - 110, 16)
+  frame.after.text = UI.Text(frame.after, "GameFontHighlightSmall")
+  frame.after.text:SetPoint("LEFT"); frame.after.text:SetWidth(W - 110)
+  if frame.after.text.SetMaxLines then frame.after.text:SetMaxLines(1) end
+  frame.after:SetScript("OnClick", function(self) if self.back then ns.SetView(nil) end end)
+  frame.stepCount = UI.Text(frame, "GameFontDisableSmall")
+  frame.stepCount:SetJustifyH("RIGHT")
 
-  -- Tip row and next-step preview.
-  frame.tip = UI.Text(frame, "GameFontHighlightSmall")
-  frame.tip:SetWidth(W - 24)
-  frame.nextLine = UI.Text(frame, "GameFontDisableSmall")
-  frame.nextLine:SetWidth(W - 24)
-
-  -- Bottom buttons.
-  local function nav(delta) return function() ns.SetView(ns.ViewIndex() + delta) end end
-  frame.prev = UI.Glyph(frame, 22, "left", "Previous step", nil, nav(-1))
-  frame.nextB = UI.Glyph(frame, 22, "right", "Next step", nil, nav(1))
-  frame.cur = UI.Button(frame, "Current", 62, function() ns.SetView(nil) end)
-  UI.Tooltip(frame.cur, "Back to the current step", "Stop browsing and show the step you are on.")
-  frame.done = UI.Button(frame, "Done", 54, function() ns.ToggleDone(ns.route[ns.ViewIndex()]) end)
-  UI.Tooltip(frame.done, "Mark the whole step done", "Undo puts it back.")
-  frame.skip = UI.Button(frame, "Skip", 46, function() ns.Skip(ns.route[ns.ViewIndex()]) end)
-  UI.Tooltip(frame.skip, "Skip this step", "Skipped steps stay in the Route tab; click Undo there or here to bring one back.")
-  frame.wp = UI.IconButton(frame, 22, "Interface\\Icons\\INV_Misc_Map_01", "Waypoints",
-    "Show the current objective on your map, minimap and arrow.", function() ns.Fire("WaypointCurrent") end)
-  UI.IconBorder(frame.wp.icon)
-
-  frame.prev:SetPoint("BOTTOMLEFT", 10, 9)
-  frame.nextB:SetPoint("LEFT", frame.prev, "RIGHT", 2, 0)
-  frame.cur:SetPoint("LEFT", frame.nextB, "RIGHT", 6, 0)
-  frame.done:SetPoint("LEFT", frame.cur, "RIGHT", 2, 0)
-  frame.skip:SetPoint("LEFT", frame.done, "RIGHT", 2, 0)
-  frame.wp:SetPoint("BOTTOMRIGHT", -10, 9)
-
-  -- "Still open" reminder for class quests and mounts left behind.
-  frame.reminder = CreateFrame("Button", nil, frame)
-  frame.reminder:SetSize(W - 24, 16)
-  frame.reminder.text = UI.Text(frame.reminder, "GameFontHighlightSmall")
-  frame.reminder.text:SetPoint("LEFT"); frame.reminder.text:SetWidth(W - 24)
-  if frame.reminder.text.SetMaxLines then frame.reminder.text:SetMaxLines(1) end
-  frame.reminder:SetScript("OnClick", function(self) if self.idx then ns.SetView(self.idx) end end)
-  UI.Tooltip(frame.reminder, "Still open", "A class quest or mount you've outleveled without doing. It no longer holds up the route. Click to view it; Done or Skip there clears the reminder.")
-
-  -- Attunement step that fits this part of the route. Click for its waypoint.
-  frame.attune = CreateFrame("Button", nil, frame)
-  frame.attune:SetSize(W - 24, 16)
-  frame.attune.text = UI.Text(frame.attune, "GameFontHighlightSmall")
-  frame.attune.text:SetPoint("LEFT"); frame.attune.text:SetWidth(W - 24)
-  if frame.attune.text.SetMaxLines then frame.attune.text:SetMaxLines(1) end
-  frame.attune:SetScript("OnClick", function(self) if self.target then ns.Fire("SetWaypoints", self.target, true) end end)
-  frame.attune:SetScript("OnEnter", function(self)
-    if not (self.chain and GameTooltip) then return end
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:SetText(self.chain.title .. " attunement", 1, 0.82, 0)
-    GameTooltip:AddLine(self.step.quests[1][1], 1, 1, 1)
-    GameTooltip:AddLine(self.step.text or "", 0.8, 0.8, 0.8, true)
-    GameTooltip:AddLine((self.target and "Click for the waypoint. " or "") .. "The Attunements tab has the whole chain.", 0.5, 0.5, 0.5, true)
-    GameTooltip:Show()
-  end)
-  frame.attune:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-
-  -- Compact action line: checkbox + the next objective.
+  -- Compact line: checkbox + the next objective.
   frame.action = CreateFrame("Button", nil, frame)
   frame.action:SetSize(W - 20, 18)
   frame.action.check = CreateFrame("Button", nil, frame.action)
@@ -194,65 +372,13 @@ local function Create()
   UI.Tooltip(frame.action.check, "Check off", "Mark this objective done. Key binding: Options > Keybindings > AddOns.")
   frame.action.text = UI.Text(frame.action, "GameFontHighlight")
   frame.action.text:SetPoint("TOPLEFT", frame.action.check, "TOPRIGHT", 5, 1)
-  frame.action.text:SetWidth(W - 70)
+  frame.action.text:SetWidth(W - 46)
   frame.action:SetScript("OnClick", function() ns.Fire("WaypointCurrent", true) end)
   UI.Tooltip(frame.action, "Next objective", "Click for a waypoint. Tick the box when it's done.")
 
+  BuildMenu()
+
   if ns.char.hidden then frame:Hide() end
-end
-
-local function QuestRow(i)
-  local r = frame.qrows[i]
-  if not r then
-    r = CreateFrame("Frame", nil, frame)
-    r:SetSize(W - 30, 16)
-    r.check = r:CreateTexture(nil, "ARTWORK")
-    r.check:SetSize(14, 14)
-    r.check:SetPoint("LEFT")
-    r.text = UI.Text(r, "GameFontHighlightSmall")
-    r.text:SetPoint("LEFT", r.check, "RIGHT", 4, 0)
-    r.text:SetWidth(W - 52)
-    frame.qrows[i] = r
-  end
-  return r
-end
-
--- Plan rows: a real checkbox on the left (click to toggle), the row itself sets a waypoint.
-local function PlanRow(i)
-  local r = frame.prows[i]
-  if not r then
-    r = CreateFrame("Button", nil, frame)
-    r:SetSize(W - 24, 18)
-    r.bg = r:CreateTexture(nil, "BACKGROUND"); r.bg:SetAllPoints()
-    r.edge = r:CreateTexture(nil, "BORDER"); r.edge:SetPoint("TOPLEFT", -2, 0); r.edge:SetPoint("BOTTOMLEFT", -2, 0); r.edge:SetWidth(2)
-    r.box = CreateFrame("Button", nil, r)
-    r.box:SetSize(14, 14); r.box:SetPoint("TOPLEFT", 0, -2)
-    r.box.tex = r.box:CreateTexture(nil, "ARTWORK"); r.box.tex:SetAllPoints()
-    UI.Hover(r.box, 0.15)
-    r.box:SetScript("OnClick", function()
-      local step = ns.route[ns.ViewIndex()]
-      if step and r.s then ns.MarkSub(step, r.s, not ns.SubDone(step, r.s)) end
-    end)
-    UI.Tooltip(r.box, "Done?", "Click to mark this objective done or not done.")
-    r.icon = r:CreateTexture(nil, "ARTWORK"); r.icon:SetSize(14, 14); r.icon:SetPoint("TOPLEFT", r.box, "TOPRIGHT", 3, 0)
-    r.text = UI.Text(r, "GameFontHighlightSmall")
-    r.text:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 5, 0)
-    r.text:SetWidth(W - 66)
-    r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    r:SetScript("OnClick", function(self, button)
-      local step = ns.route[ns.ViewIndex()]
-      if not step or not self.s then return end
-      if button == "RightButton" then ns.MarkSub(step, self.s, not ns.SubDone(step, self.s))
-      else ns.Fire("SetWaypoints", { id = step.id .. ":manual", title = step.title, wp = ns.SubWaypoints(self.s) }, true) end
-    end)
-    UI.Tooltip(r, function() return r.s and ns.SubText(r.s) or "" end, function()
-      local lines = { "Click: waypoint to this objective", "Checkbox or right-click: mark done / not done" }
-      if r.missed then table.insert(lines, 1, ns.C("dim") .. "You seem to have passed this one by (not in your log, later quests started). It no longer holds up the guide.|r") end
-      return lines
-    end)
-    frame.prows[i] = r
-  end
-  return r
 end
 
 ---------------------------------------------------------------------------
@@ -271,16 +397,15 @@ local function BannerContent()
   if ns.char.view then return nil end -- browsing: don't nag
   local i, step, reason = D.Suggestion()
   if i then
-    return { icon = KindIcon(step) or ns.KIND_ICONS.zone,
+    return { icon = (step.kind ~= "class" and (ns.KIND_ICONS[step.kind] or ns.KIND_ICONS.zone)) or ns.KIND_ICONS.zone,
       text = reason .. " " .. ns.C("cur") .. "Jump to " .. (step.title or "?") .. "?|r",
       yes = "Go there", onYes = function() D.JumpTo(i) end, no = "Not now", onNo = function() D.Dismiss(step) end }
   end
 end
 
-local function LayoutBanner(y)
-  local b = BannerContent()
+local function LayoutBanner(b, y)
   local bn = frame.banner
-  if not b then bn:Hide(); return y end
+  if not b then return y end
   bn.icon:SetTexture(b.icon); bn.text:SetText(b.text)
   bn.yes:SetText(b.yes); bn.no:SetText(b.no)
   bn.onYes, bn.onNo = b.onYes, b.onNo
@@ -296,60 +421,159 @@ end
 ---------------------------------------------------------------------------
 local ALL_BODY
 local function HideAll()
-  ALL_BODY = ALL_BODY or { frame.classIcon, frame.who, frame.spec, frame.bar, frame.kindIcon, frame.title, frame.band,
-    frame.body, frame.planHeader, frame.talentRow, frame.tip, frame.nextLine, frame.prev, frame.nextB, frame.cur,
-    frame.done, frame.skip, frame.wp, frame.action, frame.banner, frame.reminder, frame.attune }
+  ALL_BODY = ALL_BODY or { frame.crest, frame.ring, frame.title, frame.band, frame.bar, frame.rule, frame.banner,
+    frame.now, frame.thenLabel, frame.heads, frame.sep, frame.after, frame.stepCount, frame.action }
   for _, w in ipairs(ALL_BODY) do w:Hide() end
-  frame.kindBorder:Hide()
-  for _, r in ipairs(frame.qrows) do r:Hide() end
-  for _, r in ipairs(frame.prows) do r:Hide() end
+  for _, t in ipairs(frame.corners) do t:Hide() end
+  for _, r in ipairs(frame.trows) do r:Hide() end
 end
 
--- The next objective in one line: the first open plan sub-step, else the step text.
-local function ActionText(step)
-  local plan, first = ns.PlanProgress(step)
-  if plan and first then
-    local prog = ns.SubProgress(plan[first])
-    return ns.SubText(plan[first]) .. (prog and ("  |cffaaaaaa(" .. prog .. ")|r") or ""), true
+local function Crest(size, x, y)
+  frame.crest:SetSize(size, size)
+  frame.crest:ClearAllPoints(); frame.crest:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -y)
+  UI.ClassIcon(frame.crest, ns.player.class)
+  frame.crest:Show()
+  if Flair() then
+    local r, g, b = UI.Accent()
+    frame.ring:SetVertexColor(r, g, b, 0.95)
+    frame.ring:Show()
   end
-  return step.text or step.title or "", false
 end
 
-local function RefreshCompact(step, idx, cur)
-  local y = 8
-  frame.kindIcon:SetSize(18, 18)
-  frame.kindIcon:ClearAllPoints(); frame.kindIcon:SetPoint("TOPLEFT", 10, -y)
-  local icon = KindIcon(step)
-  if icon then frame.kindIcon:SetTexture(icon); frame.kindIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-  else UI.ClassIcon(frame.kindIcon, ns.player.class) end
-  frame.kindIcon:Show(); frame.kindBorder:Show()
-  frame.title:SetFontObject(UI.Font("GameFontNormal"))
-  frame.title:ClearAllPoints(); frame.title:SetPoint("LEFT", frame.kindIcon, "RIGHT", 6, 0)
-  frame.title:SetWidth(W - 110)
-  frame.title:SetText((step.title or step.zone or "?") .. (idx ~= cur and ("  " .. ns.C("info") .. "(viewing)|r") or ""))
-  if frame.title.SetMaxLines then frame.title:SetMaxLines(1) end
-  frame.title:Show()
-  y = y + 24
+-- What NOW shows for this step. Returns a table describing the card.
+local function NowContent(step, idx, cur)
+  local plan, now, near = ns.NowRow(step)
+  if plan and now then
+    local s = plan[now]
+    local head, sub = Split(s)
+    local c = {
+      s = s, i = now, plan = plan, near = near, head = head, sub = sub,
+      icon = ns.ACT_ICONS[s.act] or ns.ACT_ICONS.note, count = ns.SubProgress(s),
+      onDone = function() ns.MarkSub(step, s, true) end,
+    }
+    if near then
+      c.label = ns.C("cur") .. "NOW|r   " .. ns.C("good") .. ("READY · %d YD|r"):format(near.dist)
+        .. (near.more > 0 and ("  |cff808080+" .. near.more .. " more here|r") or "")
+      c.sub = (s.npc and (s.npc .. ". ") or "") .. "You're passing by, so hand it in now instead of coming back."
+    end
+    return c
+  end
+  -- No plan to follow (class quests, dungeons, mounts) or a finished one: NOW is the step's next
+  -- open quest, THEN the ones after it. Done marks the whole step.
+  local state = ns.StepState(step)
+  local c = {
+    sub = step.text, quests = {},
+    icon = ns.KIND_ICONS[step.kind] or ns.KIND_ICONS.quest,
+    onDone = (not state) and function() ns.ToggleDone(step) end or nil,
+  }
+  if step.any then
+    -- Alternatives (one per race or faction): the one in your log, else none of them by name.
+    for _, q in ipairs(step.quests or {}) do
+      if ns.IsQuestActive(q) then c.quests[1] = q; break end
+    end
+  else
+    for _, q in ipairs(step.quests or {}) do
+      if not ns.IsQuestDone(q) then c.quests[#c.quests + 1] = q end
+    end
+  end
+  local q = c.quests[1]
+  if q and not state then
+    local name = type(q) == "table" and q[1] or q
+    c.head = (ns.IsQuestActive(q) and "Finish " or "Get ") .. Gold(name)
+    table.remove(c.quests, 1)
+  elseif plan and #plan > 0 or state == "done" then
+    c.head, c.sub, c.quests = "All done here", nil, {}
+  else
+    c.head = step.title or step.zone or "?"
+  end
+  return c
+end
 
-  y = LayoutBanner(y)
+-- The next rows after NOW that are open and available (THEN).
+local function ThenRows(step, c, max)
+  local out = {}
+  if not c.plan then return out end
+  local _, first, _, missed, waiting = ns.PlanProgress(step)
+  local i = c.near and first or (c.i + 1)
+  while i and i <= #c.plan and #out < max do
+    local s = c.plan[i]
+    if i ~= c.i and not ns.SubDone(step, s) and not (missed and missed[i]) and not (waiting and waiting[i]) then
+      out[#out + 1] = s
+    end
+    i = i + 1
+  end
+  return out
+end
 
-  local text, isPlan = ActionText(step)
-  frame.action:ClearAllPoints(); frame.action:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -y)
+-- The heads-up below THEN: unspent or missing talent, then a class quest or mount left open,
+-- then an attunement step that fits here. Only the first that applies.
+local function HeadsUp(step)
+  local p = ns.player
+  local L, plan, info, behind = ns.PendingTalent()
+  local unspent = ns.UnspentTalentPoints()
+  if plan and (unspent > 0 or behind) then
+    local head = unspent > 0 and (ns.C("good") .. (unspent == 1 and "1 talent point:" or (unspent .. " talent points:")) .. "|r ")
+                 or (ns.C("warn") .. "Missing talent:|r ")
+    return { icon = info and info.icon or "Interface\\Icons\\INV_Misc_QuestionMark",
+      text = head .. ns.TalentText(plan) .. "  |cff808080(" .. (plan[3] or "") .. ")|r",
+      button = "Talents", onClick = function() if ToggleTalentFrame then ToggleTalentFrame() end end,
+      tipTitle = "Talent plan", tipLines = { "Click to open your talents. The next pick glows in the talent window." } }
+  end
+  local open = ns.StillOpen()
+  if #open > 0 then
+    local st = ns.route[open[1]]
+    return { icon = ns.KIND_ICONS[st.kind] or ns.KIND_ICONS.quest,
+      text = ns.C("warn") .. "Still open:|r " .. (st.title or "?") .. (#open > 1 and ("  |cff808080+" .. (#open - 1) .. " more|r") or ""),
+      button = "View", onClick = function() ns.SetView(open[1]) end,
+      tipTitle = "Still open", tipLines = { "A class quest or mount you've outleveled without doing. It no longer holds up the route. View it; Done or Skip there clears this." } }
+  end
+  local chain, astep, ai = ns.AttunementHint and ns.AttunementHint(step)
+  if chain then
+    local target = astep.wp and ns.AttuneTarget(chain, astep, ai) or nil
+    return { icon = "Interface\\Icons\\INV_Misc_Key_14",
+      text = ns.C("cur") .. chain.title .. ":|r " .. astep.quests[1][1]
+        .. ((astep.kind == "dungeon" or astep.kind == "raid") and "  |cff808080(" .. astep.kind .. ")|r" or ""),
+      button = target and "Map" or nil, onClick = target and function() ns.Fire("SetWaypoints", target, true) end or nil,
+      tipTitle = chain.title .. " attunement",
+      tipLines = { astep.text or "", "The Attunements tab in the full guide has the whole chain." } }
+  end
+end
+
+-- The next required step after the one shown (for "After Westfall: Darkshore").
+local function AfterStep(idx)
+  for i = idx + 1, #ns.route do
+    local st = ns.route[i]
+    if not st.optional and not ns.StepState(st) then return st end
+  end
+end
+
+local function RefreshCompact(step, idx, cur, c, zf, banner)
+  local y = 9
+  Crest(18, 10, y)
+  frame.close:Show(); frame.dots:Show()
+  y = LayoutBanner(banner, y + 24)
+  local text = c.head .. (c.count and ("  " .. UI.AccentHex() .. c.count .. "|r") or "")
+  if c.near then text = text .. ("  " .. ns.C("good") .. "%d yd|r"):format(c.near.dist) end
+  if idx ~= cur then text = text .. "  " .. ns.C("info") .. "(viewing)|r" end
+  frame.action:ClearAllPoints()
+  if banner then frame.action:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -y)
+  else frame.action:SetPoint("TOPLEFT", frame.crest, "TOPRIGHT", 6, 1) end
+  frame.action.text:SetWidth(banner and (W - 46) or (W - 100))
   frame.action.text:SetText(text)
   if frame.action.text.SetMaxLines then frame.action.text:SetMaxLines(3) end
   frame.action.check.tex:SetTexture(UI.STATUS.todo)
-  frame.action.check:SetShown(isPlan)
+  frame.action.check:SetShown(c.s ~= nil)
   local h = math.max(18, frame.action.text:GetStringHeight() + 4)
   frame.action:SetHeight(h)
   frame.action:Show()
-  y = y + h + 6
+  y = (banner and y or 10) + h + 8
 
-  -- Thin progress strip along the bottom edge.
   frame.bar:SetSize(W - 20, 3)
+  frame.bar:SetMinMaxValues(0, 1); frame.bar:SetValue(zf)
   frame.bar.text:SetText("")
   frame.bar:ClearAllPoints(); frame.bar:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 10, 6)
   frame.bar:Show()
-  frame:SetHeight(y + 10)
+  frame:SetHeight(math.max(y, 34) + 8)
 end
 
 local function Refresh()
@@ -358,15 +582,11 @@ local function Refresh()
   p.level = UnitLevel("player")
   HideAll()
 
-  local done, total = ns.Progress()
-  frame.bar:SetMinMaxValues(0, math.max(total, 1))
-  frame.bar:SetValue(done)
-
   local cur = ns.CurrentIndex()
   local idx = ns.ViewIndex()
   local step = ns.route[idx]
   local compact = IsCompact()
-  frame.minBtn:SetGlyph(compact and "plus" or "minus")
+  local flair = Flair()
 
   if not step then
     frame.title:SetFontObject(UI.Font("GameFontNormalLarge"))
@@ -380,203 +600,196 @@ local function Refresh()
     return
   end
 
-  if compact then RefreshCompact(step, idx, cur); return end
+  -- Zone progress: plan rows done or passed by, else this step's quests.
+  local qplan, _, pdone, missed = ns.PlanProgress(step)
+  local zf
+  if qplan and #qplan > 0 then
+    zf = math.min(1, (pdone + ns.MissedCount(missed)) / #qplan)
+  else
+    local zd, zt = ns.ZoneStats(step)
+    zf = (zd and zt and zt > 0) and (zd / zt) or 0
+  end
+  if ns.StepState(step) == "done" then zf = 1 end
+
+  local c = NowContent(step, idx, cur)
+  local banner = BannerContent()
+
+  -- Class watermark in NOW.
+  local mark = CLASS_MARK[p.class]
+  frame.now.mark:SetShown(flair and mark ~= nil)
+  if flair and mark then
+    local r, g, b = UI.Accent()
+    frame.now.mark:SetTexture("Interface\\Icons\\" .. mark)
+    frame.now.mark:SetDesaturated(true)
+    frame.now.mark:SetVertexColor(r, g, b, 0.12)
+  end
+
+  if compact then RefreshCompact(step, idx, cur, c, zf, banner); return end
+
+  for _, t in ipairs(frame.corners) do t:SetShown(flair) end
+  frame.close:Show(); frame.dots:Show()
 
   -- Header.
-  frame.classIcon:Show(); frame.who:Show(); frame.spec:Show()
-  UI.ClassIcon(frame.classIcon, p.class)
-  frame.who:SetText(("|cffffffff%s|r %s%s|r  |cff9a9a9aLv|r |cffffffff%d|r"):format(p.raceName or "", UI.AccentHex(), p.className or "", p.level or 0))
-  local build, auto = ns.GetActiveBuild()
-  frame.spec:SetText(build and ((auto and "|cff808080auto:|r " or "") .. build.name) or "|cff808080no build data|r")
-
-  frame.bar:SetSize(W - 20, 14)
-  frame.bar:ClearAllPoints(); frame.bar:SetPoint("TOPLEFT", 10, -42)
-  frame.bar.text:SetText(("Route %d / %d steps  ·  %d%%"):format(done, total, total > 0 and math.floor(done * 100 / total) or 0))
-  frame.bar:Show()
-
-  local y = LayoutBanner(42 + 14 + 8)
-
-  -- Step card.
-  local icon = KindIcon(step)
-  frame.kindIcon:SetSize(36, 36)
-  frame.kindIcon:ClearAllPoints(); frame.kindIcon:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -y)
-  if icon then frame.kindIcon:SetTexture(icon); frame.kindIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-  else UI.ClassIcon(frame.kindIcon, p.class) end
-  frame.kindIcon:Show(); frame.kindBorder:Show()
-  local state = ns.StepState(step)
-  local status = state == "done" and ("  " .. ns.C("good") .. "done|r")
-              or state == "skipped" and ("  " .. ns.C("skip") .. "skipped|r")
-              or state == "outleveled" and "  |cff808080outleveled|r"
-              or state == "behind" and ("  " .. ns.C("warn") .. "still open|r")
-              or (idx == cur and ("  " .. ns.C("cur") .. "current|r") or "")
-  if step.optional then status = status .. "  " .. ns.C("info") .. "optional|r" end
+  Crest(24, 10, 10)
   frame.title:SetFontObject(UI.Font("GameFontNormalLarge"))
-  if frame.title.SetMaxLines then frame.title:SetMaxLines(0) end
-  frame.title:SetWidth(W - 70)
-  frame.title:ClearAllPoints(); frame.title:SetPoint("TOPLEFT", frame.kindIcon, "TOPRIGHT", 8, 0)
+  frame.title:SetWidth(W - 100)
+  frame.title:ClearAllPoints(); frame.title:SetPoint("TOPLEFT", frame.crest, "TOPRIGHT", 8, 1)
   frame.title:SetText(step.title or step.zone or "?")
   frame.title:Show()
-  local zd, zt = ns.ZoneStats(step)
-  local zs = zd and ("  ·  |cffffffff%d/%d|r quests done"):format(zd, zt) or ""
+  local state = ns.StepState(step)
+  local status = idx ~= cur and ("  " .. ns.C("info") .. "viewing|r") or ""
+  if state == "skipped" then status = status .. "  " .. ns.C("skip") .. "skipped|r"
+  elseif state == "behind" then status = status .. "  " .. ns.C("warn") .. "still open|r"
+  elseif state == "outleveled" then status = status .. "  |cff808080outleveled|r" end
+  if step.optional then status = status .. "  " .. ns.C("info") .. "optional|r" end
   frame.band:ClearAllPoints(); frame.band:SetPoint("TOPLEFT", frame.title, "BOTTOMLEFT", 0, -2)
-  frame.band:SetText(("%s  ·  %s%s%s"):format(ns.BandText(step), step.zone or "", zs, status))
+  if frame.band.SetMaxLines then frame.band:SetMaxLines(2) end
+  frame.band:SetText(ns.BandText(step) .. "  |cff808080·|r  " .. ProgressWords(zf) .. status)
   frame.band:Show()
-  y = y + math.max(36, frame.title:GetStringHeight() + frame.band:GetStringHeight() + 4) + 8
 
-  local detailed = Detailed()
-  local qplan, first, pdone, missed, waiting = ns.PlanProgress(step)
-  local hasPlan = qplan and #qplan > 0
-
-  -- Step text: always in detailed mode; in standard mode only when there's no plan to follow.
-  if detailed or not hasPlan then
-    frame.body:ClearAllPoints(); frame.body:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
-    frame.body:SetText(step.text or "")
-    frame.body:Show()
-    y = y + frame.body:GetStringHeight() + 8
+  local y = math.max(44, 10 + frame.title:GetStringHeight() + 2 + frame.band:GetStringHeight() + 4)
+  frame.bar:SetSize(W - 20, 4)
+  frame.bar:SetMinMaxValues(0, 1); frame.bar:SetValue(zf)
+  frame.bar.text:SetText("")
+  frame.bar:ClearAllPoints(); frame.bar:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -y)
+  frame.bar:Show()
+  y = y + 4 + 6
+  if flair then
+    frame.rule:Paint()
+    frame.rule:ClearAllPoints(); frame.rule:SetPoint("TOP", frame, "TOP", 0, -y)
+    frame.rule:Show()
+    y = y + 11
+  else
+    y = y + 2
   end
 
-  -- Quest checklist (detailed, or standard when there's no plan).
-  if step.quests and (detailed or not hasPlan) then
-    for i, q in ipairs(step.quests) do
-      local name = type(q) == "table" and q[1] or q
-      local r = QuestRow(i)
-      r:ClearAllPoints(); r:SetPoint("TOPLEFT", frame, "TOPLEFT", 14, -y)
-      if ns.IsQuestDone(q) then
-        r.check:SetTexture(UI.STATUS.done); r.text:SetText(ns.C("good") .. name .. "|r")
-      elseif ns.IsQuestActive(q) then
-        r.check:SetTexture(UI.STATUS.current); r.text:SetText(ns.C("cur") .. name .. "|r  |cff808080(in log)|r")
-      else
-        r.check:SetTexture(UI.STATUS.todo); r.text:SetText("|cffaaaaaa" .. name .. "|r")
-      end
-      r:Show()
-      y = y + 17
+  y = LayoutBanner(banner, y)
+
+  -- NOW card.
+  local now = frame.now
+  now.label:SetText(c.label or (ns.C("cur") .. "NOW|r"))
+  now.icon:SetShown(c.icon ~= nil)
+  if c.icon then now.icon:SetTexture(c.icon) end
+  now.head:ClearAllPoints()
+  if c.icon then now.head:SetPoint("TOPLEFT", now.icon, "TOPRIGHT", 6, 1) else now.head:SetPoint("TOPLEFT", 12, -23) end
+  now.head:SetText(c.head or "")
+  now.sub:SetText(c.sub or "")
+  now.sub:SetShown(c.sub ~= nil and c.sub ~= "")
+  now.count:SetText(c.count and (UI.AccentHex() .. c.count .. "|r") or "")
+  now.count:SetShown(c.count ~= nil)
+  local cw = c.count and (now.count:GetStringWidth() + 14) or 0
+  now.head:SetWidth(W - 78 - math.max(34, cw)); now.sub:SetWidth(W - 112)
+  local textH = now.head:GetStringHeight() + ((c.sub and c.sub ~= "") and (now.sub:GetStringHeight() + 3) or 0)
+  local by = 24 + textH + 8
+  now.onDone, now.whole = c.onDone, c.s == nil
+  now.done:Hide(); now.map:Hide(); now.later:Hide()
+  local hasMap = (c.s and ns.SubWaypoints(c.s)) or (not c.s and step.wp)
+  if c.near then
+    now.map:ClearAllPoints(); now.map:SetPoint("TOPLEFT", 12, -by); now.map:Show()
+    now.later:ClearAllPoints(); now.later:SetPoint("LEFT", now.map, "RIGHT", 4, 0); now.later:Show()
+  else
+    local anchor
+    if c.onDone then
+      now.done:ClearAllPoints(); now.done:SetPoint("TOPLEFT", 12, -by); now.done:Show(); anchor = now.done
     end
-    y = y + 6
+    if hasMap then
+      now.map:ClearAllPoints()
+      if anchor then now.map:SetPoint("LEFT", anchor, "RIGHT", 4, 0) else now.map:SetPoint("TOPLEFT", 12, -by) end
+      now.map:Show(); anchor = now.map
+    end
+    if not anchor then by = by - 24 end
   end
+  local nowH = by + 20 + 10
+  now:SetHeight(nowH)
+  now:ClearAllPoints(); now:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -y)
+  now:Show()
+  y = y + nowH + 8
 
-  -- Quest plan window.
-  if hasPlan then
-    local nMissed = ns.MissedCount(missed)
-    frame.planHeader:ClearAllPoints(); frame.planHeader:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
-    frame.planHeader:SetText(("%sQuest plan|r  %d / %d%s"):format(ns.C("cur"), pdone, #qplan,
-      nMissed > 0 and ("  |cff808080·  %d passed by|r"):format(nMissed) or ""))
-    frame.planHeader:Show()
-    y = y + 16
-    local maxRows = detailed and 6 or 3
-    local startI = detailed and math.max(1, (first or #qplan) - 1) or (first or #qplan)
-    local shown = 0
-    for i = startI, #qplan do
-      if shown >= maxRows then break end
-      local s = qplan[i]
-      local isMissed = missed and missed[i]
-      if not (isMissed and not detailed) then
-        local r = PlanRow(shown + 1)
-        shown = shown + 1
-        r.s, r.missed = s, isMissed
+  -- THEN.
+  local rows = ThenRows(step, c, 2)
+  local checklist = (not c.s) and c.quests and #c.quests > 0 and c.quests or nil
+  if #rows > 0 or checklist then
+    frame.thenLabel:SetText("|cff808080" .. (c.near and "THEN, BACK ON THE PLAN" or "THEN") .. "|r")
+    frame.thenLabel:ClearAllPoints(); frame.thenLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
+    frame.thenLabel:Show()
+    y = y + 15
+    local n = 0
+    if #rows > 0 then
+      for _, s in ipairs(rows) do
+        n = n + 1
+        local r = ThenRow(n)
+        r.s, r.label = s, nil
+        r.box:Show(); r.box:EnableMouse(true)
+        r.box.tex:SetTexture(UI.STATUS.todo)
+        local head, sub = Split(s)
+        local prog = ns.SubProgress(s)
+        r.text:SetText("|cffdddddd" .. head .. "|r" .. (prog and ("  |cffaaaaaa(" .. prog .. ")|r") or "")
+          .. (sub and ("\n|cff8a8a8a" .. sub .. "|r") or ""))
         r:ClearAllPoints(); r:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
-        r.icon:SetTexture(ns.ACT_ICONS[s.act] or ns.ACT_ICONS.note)
-        local isDone = ns.SubDone(step, s)
-        local isCur = (i == first)
-        local text = ns.SubText(s)
-        if isDone then text = ns.C("good") .. Plain(text) .. "|r"
-        elseif isMissed then text = "|cff707070" .. Plain(text) .. "  (passed by)|r"
-        elseif waiting and waiting[i] then
-          text = "|cff808080" .. Plain(text) .. (type(waiting[i]) == "string" and ("  (" .. waiting[i] .. ")") or "") .. "|r"
-        elseif not isCur then text = "|cffaaaaaa" .. Plain(text) .. "|r" end
-        local prog = not isDone and not isMissed and ns.SubProgress(s)
-        if prog then text = text .. "  |cffaaaaaa(" .. prog .. ")|r" end
-        r.text:SetText(text)
-        r.box.tex:SetTexture(isDone and UI.STATUS.done or (isCur and UI.STATUS.current or UI.STATUS.todo))
-        r.icon:SetDesaturated(isDone or isMissed)
-        local ar, ag, ab = UI.Accent()
-        r.bg:SetColorTexture(ar, ag, ab, isCur and 0.13 or 0)
-        r.edge:SetColorTexture(ar, ag, ab, 0.95); r.edge:SetShown(isCur)
-        r:SetHeight(math.max(18, r.text:GetStringHeight() + 4))
+        r:SetHeight(math.max(16, r.text:GetStringHeight() + 4))
         r:Show()
-        y = y + r:GetHeight() + 1
+        y = y + r:GetHeight() + 2
+      end
+    else
+      for _, q in ipairs(checklist) do
+        if n >= 3 then break end
+        n = n + 1
+        local name = type(q) == "table" and q[1] or q
+        local r = ThenRow(n)
+        r.s, r.label = nil, name
+        r.box:Show(); r.box:EnableMouse(false)
+        if ns.IsQuestDone(q) then r.box.tex:SetTexture(UI.STATUS.done); r.text:SetText(ns.C("good") .. name .. "|r")
+        elseif ns.IsQuestActive(q) then r.box.tex:SetTexture(UI.STATUS.current); r.text:SetText(name .. "  |cff808080(in your log)|r")
+        else r.box.tex:SetTexture(UI.STATUS.todo); r.text:SetText("|cffaaaaaa" .. name .. "|r") end
+        r:ClearAllPoints(); r:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
+        r:SetHeight(16)
+        r:Show()
+        y = y + 17
       end
     end
     y = y + 6
   end
 
-  -- Talent row: in standard mode only when there's something to do about it.
-  local L, plan, info, behind = ns.PendingTalent()
-  local unspent = ns.UnspentTalentPoints()
-  local actionable = plan and (unspent > 0 or behind or L == p.level)
-  if detailed or actionable then
-    frame.talentRow:ClearAllPoints(); frame.talentRow:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -y)
-    if plan then
-      frame.talentIcon:SetTexture(info and info.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
-      local head = behind and (unspent > 0 and (ns.C("good") .. "Spend now:|r ") or (ns.C("warn") .. "Missing:|r "))
-                   or (ns.C("cur") .. "Lv " .. L .. ":|r ")
-      frame.talentText:SetText(head .. ns.TalentText(plan) .. "  |cff808080(" .. (plan[3] or "") .. ")|r"
-        .. (unspent > 0 and ("  " .. ns.C("good") .. unspent .. " unspent|r") or ""))
-    else
-      frame.talentIcon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
-      frame.talentText:SetText("|cff808080No talent plan for this class yet|r")
-    end
-    frame.talentRow:Show()
-    y = y + 26
+  -- One heads-up (the banner above NOW takes the slot when it shows).
+  local hu = not banner and HeadsUp(step)
+  if hu then
+    local h = frame.heads
+    h.icon:SetTexture(hu.icon)
+    h.text:SetText(hu.text)
+    h.onClick, h.tipTitle, h.tipLines = hu.onClick, hu.tipTitle, hu.tipLines
+    h.btn:SetShown(hu.button ~= nil)
+    if hu.button then h.btn:SetText(hu.button) end
+    h.text:SetWidth(hu.button and (W - 110) or (W - 46))
+    h:SetHeight(math.max(22, h.text:GetStringHeight() + 6))
+    h:ClearAllPoints(); h:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -y)
+    h:Show()
+    y = y + h:GetHeight() + 6
   end
 
-  -- Gold / extras tip for this level (detailed). It changes with your level, not on a timer.
-  if detailed then
-    local tips = ns.TipsForLevel(p.level or 1)
-    if #tips > 0 then
-      local t = tips[((p.level or 1) % #tips) + 1]
-      frame.tip:ClearAllPoints(); frame.tip:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
-      local ic = ns.KIND_ICONS[t.kind] or ns.KIND_ICONS.extra
-      frame.tip:SetText(("|T%s:14|t %s%s:|r %s"):format(ic, ns.C("cur"), t.title or "", t.text or ""))
-      frame.tip:Show()
-      y = y + frame.tip:GetStringHeight() + 6
-    end
+  -- Footer.
+  frame.sep:ClearAllPoints()
+  frame.sep:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -y); frame.sep:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10, -y)
+  frame.sep:Show()
+  y = y + 6
+  local after = frame.after
+  if idx ~= cur then
+    after.back = true
+    after.text:SetText(ns.C("cur") .. "‹ Back to the current step|r")
+  else
+    after.back = nil
+    local nxt = AfterStep(idx)
+    after.text:SetText(nxt and ("|cff9a9a9aAfter " .. (step.title or "this") .. ":|r " .. (nxt.title or "?")
+      .. "  |cff808080· Lv " .. (nxt.min or "?") .. "|r") or "|cff9a9a9aLast step of the route|r")
   end
+  after:ClearAllPoints(); after:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
+  after:Show()
+  local done, total = ns.Progress()
+  frame.stepCount:SetText(("Step %d of %d"):format(math.min(done + 1, math.max(total, 1)), total))
+  frame.stepCount:ClearAllPoints(); frame.stepCount:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -12, -y)
+  frame.stepCount:Show()
+  y = y + 18
 
-  -- Attunement step that fits here.
-  local chain, astep, ai = ns.AttunementHint(step)
-  if chain then
-    frame.attune.chain, frame.attune.step = chain, astep
-    frame.attune.target = astep.wp and ns.AttuneTarget(chain, astep, ai) or nil
-    frame.attune.text:SetText(("|TInterface\\Icons\\INV_Misc_Key_14:14|t %s%s:|r %s"):format(ns.C("cur"),
-      chain.title, astep.quests[1][1] .. ((astep.kind == "dungeon" or astep.kind == "raid") and "  |cff808080(" .. astep.kind .. ")|r" or "")))
-    frame.attune:ClearAllPoints(); frame.attune:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
-    frame.attune:Show()
-    y = y + 18
-  end
-
-  -- Next step preview.
-  local nxt
-  for i = idx + 1, #ns.route do
-    if not ns.StepState(ns.route[i]) and (ns.db.showOptional or not ns.route[i].optional) then nxt = ns.route[i]; break end
-  end
-  if nxt then
-    frame.nextLine:ClearAllPoints(); frame.nextLine:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
-    frame.nextLine:SetText("Next: " .. (nxt.title or "?") .. "  (Lv " .. (nxt.min or "?") .. ")")
-    frame.nextLine:Show()
-    y = y + 16
-  end
-
-  -- Reminder: class quests or mounts left behind.
-  local open = ns.StillOpen()
-  if #open > 0 and frame.reminder then
-    local first = ns.route[open[1]]
-    frame.reminder.idx = open[1]
-    frame.reminder.text:SetText(ns.C("warn") .. "Still open:|r " .. (first.title or "?")
-      .. (#open > 1 and ("  |cff808080+" .. (#open - 1) .. " more|r") or ""))
-    frame.reminder:ClearAllPoints(); frame.reminder:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
-    frame.reminder:Show()
-    y = y + 18
-  end
-
-  for _, w in ipairs({ frame.prev, frame.nextB, frame.cur, frame.done, frame.skip, frame.wp }) do w:Show() end
-  frame.done:SetText((ns.char.done[step.id] or ns.char.skip[step.id]) and "Undo" or "Done")
-  frame.skip:SetEnabled(not state or state == "behind")
-  frame.cur:SetEnabled(idx ~= cur)
-  frame.prev:SetEnabledState(idx > 1)
-  frame.nextB:SetEnabledState(idx < #ns.route)
-  frame.wp:SetEnabledState(step.wp ~= nil or hasPlan)
-
-  frame:SetHeight(y + 40)
+  frame:SetHeight(y + 6)
 end
 
 ---------------------------------------------------------------------------
@@ -621,7 +834,26 @@ end)
 -- Wiring
 ---------------------------------------------------------------------------
 ns.On("Login", function() Create(); Refresh(); ApplyContext() end)
-ns.On("Refresh", Refresh)
+ns.On("Refresh", function()
+  Refresh()
+  -- Keep the menu open across refreshes (quest log updates come often); close it only when
+  -- the step it was opened for is no longer the one shown.
+  local menu = frame and frame.menu
+  if menu and menu:IsShown() then
+    local step = ns.route[ns.ViewIndex()]
+    if frame:IsShown() and step and step.id == menu.stepID then OpenMenu(true) else menu:Hide() end
+  end
+end)
+-- The distance on a nearby turn-in updates as you walk, without a full refresh.
+ns.On("NearbyMoved", function(dist)
+  if not (frame and frame:IsShown()) then return end
+  local _, _, near = ns.NowRow(ns.route[ns.ViewIndex()])
+  if near and IsCompact() then Refresh()
+  elseif near then
+    frame.now.label:SetText(ns.C("cur") .. "NOW|r   " .. ns.C("good") .. ("READY · %d YD|r"):format(dist)
+      .. (near.more > 0 and ("  |cff808080+" .. near.more .. " more here|r") or ""))
+  end
+end)
 ns.On("ToggleTracker", function(forceShow)
   if not frame then return end
   if frame:IsShown() and not forceShow then frame:Hide(); ns.char.hidden = true

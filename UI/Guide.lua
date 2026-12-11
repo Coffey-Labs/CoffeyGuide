@@ -439,7 +439,7 @@ function render.professions(list)
 end
 
 function render.extras(list)
-  Header("Gold & Extras", "Gold-making, professions advice, mounts and more (attunements have their own tab). Click a tip to hide it from the tracker.")
+  Header("Gold & Extras", "Gold-making, professions advice, mounts and more (attunements have their own tab). Tips for your level say (now); click one to mark it done.")
   SetSelector(nil)
   local level = ns.player.level or 1
   local groups = { { "gold", "Gold" }, { "profession", "Professions" }, { "extra", "Extras" } }
@@ -572,6 +572,8 @@ local SECTIONS = {
       "Looks at your quest log, completed quests and current zone. The guide only asks; a jump can be undone." },
     { "autoSkip", "Treat steps you've outleveled by 4+ levels as done" },
     { "showOptional", "Show optional steps (dungeons, side content)" },
+    { "nearbyTurnin", "Put a ready turn-in close by first",
+      "When a quest in your log is ready and its turn-in NPC is within 100 yards, the tracker shows it first. The plan order doesn't change." },
   } },
   { "Waypoints", {
     { "autoWaypoint", "Set waypoints for the current objective automatically" },
@@ -612,13 +614,13 @@ function ns.BuildSettings(parent)
   -- Tracker layout first: it's the setting people look for.
   local t = UI.Section(c, "Tracker layout"); t:SetPoint("TOPLEFT", 0, -y); y = y + 24
   local seg = UI.Segmented(c, {
-    { label = "Standard", value = "standard", tip = "The step, your next few objectives and the buttons. Talent hints only when there's a point to spend." },
-    { label = "Detailed", value = "detailed", tip = "Everything: step text, quest checklist, a longer objective list and level tips." },
-  }, function() return ns.db.density end, function(v) ns.db.density = v; changed() end)
+    { label = "Standard", value = "standard", tip = "What to do now, what comes after it, and where you go next." },
+    { label = "Compact", value = "compact", tip = "One line: the next thing to do, with a checkbox." },
+  }, function() return ns.db.compact and "compact" or "standard" end, function(v) ns.db.compact = v == "compact"; changed() end)
   seg:SetPoint("TOPLEFT", 0, -y)
-  local compact = UI.Check(c, "Compact (just the next action)", function() return ns.db.compact end,
-    function(v) ns.db.compact = v; changed() end, "The minus button on the tracker and a key binding switch this too.")
-  compact:SetPoint("LEFT", seg, "RIGHT", 16, 0)
+  local flair = UI.Check(c, "Class flair", function() return ns.db.classFlair end,
+    function(v) ns.db.classFlair = v; changed() end, "Class-colored corners, crest and a faint class spell icon on the tracker. With the gold accent it turns gold.")
+  flair:SetPoint("LEFT", seg, "RIGHT", 16, 0)
   y = y + 32
   local scale = UI.Slider(c, "Tracker size", 170, 0.6, 1.6, 0.05, function() return ns.db.scale or 1 end,
     function(v) ns.db.scale = v; changed() end, function(v) return ("%d%%"):format(v * 100 + 0.5) end)

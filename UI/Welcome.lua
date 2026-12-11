@@ -41,10 +41,9 @@ local function Create()
   panel.layoutHead = UI.Section(panel, "Tracker layout")
   panel.layout = UI.Segmented(panel, {
     { label = "Compact", value = "compact", tip = "One line: the next thing to do, with a checkbox." },
-    { label = "Standard", value = "standard", tip = "The step, your next few objectives and the step buttons." },
-    { label = "Detailed", value = "detailed", tip = "Everything, including step notes, the quest checklist and level tips." },
-  }, function() return ns.db.compact and "compact" or ns.db.density end, function(v)
-    if v == "compact" then ns.db.compact = true else ns.db.compact = false; ns.db.density = v end
+    { label = "Standard", value = "standard", tip = "What to do now, what comes after it, and where you go next." },
+  }, function() return ns.db.compact and "compact" or "standard" end, function(v)
+    ns.db.compact = v == "compact"
     ns.Fire("SettingsChanged")
   end)
 

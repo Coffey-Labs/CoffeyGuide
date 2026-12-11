@@ -25,10 +25,13 @@ uses that name and the `/fg` command.
   Steps that fit your leveling (the Onyxia letters in the Burning Steppes, Skeletal Fragments
   in Eastern Plaguelands, the Dalaran key in Hillsbrad) are called out in the tracker when
   the route gets there, and dungeon steps list what to do inside.
-- **Tracker** panel with the current step, zone progress, live objectives and the next
-  talent point. Three layouts: compact (just the next action, with a checkbox), standard
-  and detailed. It fades in combat, goes compact in dungeons and hides in raids and
-  battlegrounds (all optional).
+- **Tracker** that answers "what do I do now?": a NOW card with the objective, its live
+  count, Done and Show on map, then the next two objectives, one heads-up at a time
+  (a jump offer, a talent point, a class quest left open) and where you go after this
+  zone. When a quest is ready and its turn-in NPC is within 100 yards, it goes first
+  while you're passing. Class flair dresses it in your class colors. Compact mode is
+  just the next action, with a checkbox. It fades in combat, goes compact in dungeons
+  and hides in raids and battlegrounds (all optional).
 - **Picks up where you are.** It reads your completed quests, quest log and current zone.
   Quests you walked past no longer hold up a zone's checklist. If your quest log shows
   you're further along than the route thinks, the tracker offers to jump there; earlier

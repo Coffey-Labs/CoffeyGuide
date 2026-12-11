@@ -229,6 +229,9 @@ function UI.Glyph(parent, size, glyph, title, tip, onClick)
   if glyph == "close" then Line(b, l, w, 45); Line(b, l, w, -45)
   elseif glyph == "minus" then Line(b, l, w, 0)
   elseif glyph == "plus" then Line(b, l, w, 0); Line(b, w, l, 0)
+  elseif glyph == "dots" then
+    local d = math.max(2, math.floor(size * 0.12))
+    Line(b, d, d, 0, -size * 0.22, 0); Line(b, d, d, 0, 0, 0); Line(b, d, d, 0, size * 0.22, 0)
   elseif glyph == "left" or glyph == "right" then
     local arm, d = l * 0.62, l * 0.22
     local s = glyph == "left" and 1 or -1

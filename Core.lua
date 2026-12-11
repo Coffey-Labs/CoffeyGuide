@@ -8,8 +8,9 @@ local DEFAULTS = {
   gearAdvisor = true, rewardHints = true,
   autoAccept = false, autoTurnIn = false, sellGreys = false, autoRepair = false,
   minimap = { hide = false },
-  -- Tracker layout: density is "standard" or "detailed"; compact collapses it to the next action.
-  density = "standard", compact = false, fontScale = 1.0, bgAlpha = 0.90,
+  -- Tracker layout: standard, or compact (just the next action). nearbyTurnin puts a ready
+  -- turn-in close by into NOW; classFlair dresses the tracker in your class colors.
+  compact = false, fontScale = 1.0, bgAlpha = 0.90, nearbyTurnin = true, classFlair = true,
   combatFade = true, instanceHide = true, mouseoverFade = false,
   suggest = true, quiet = true, colorblind = false, accentGold = false,
 }
@@ -708,6 +709,8 @@ events:SetScript("OnEvent", function(_, event, ...)
         CoffeyGuideDB.compact = CoffeyGuideDB.minimized and true or false
         CoffeyGuideDB.minimized = nil
       end
+      -- 3.4.0: the detailed tracker layout is gone; NOW/THEN replaces it.
+      CoffeyGuideDB.density = nil
       ns.db, ns.char = CoffeyGuideDB, CoffeyGuideCharDB
     end
     ns.Fire("AddonLoaded", name)
@@ -789,12 +792,14 @@ function ns.ResetProgress()
   Print("progress reset."); ns.Fire("Refresh")
 end
 
--- Check off the current quest-plan objective (key binding and /cguide check).
+-- Check off the objective shown in NOW (key binding, /cguide check, compact checkbox). A nearby
+-- turn-in in NOW ticks itself when you hand it in, so here it only steps aside (Later).
 function ns.CheckCurrent()
   local step = ns.route[ns.ViewIndex()]
   if not step then return end
-  local plan, first = ns.PlanProgress(step)
-  if plan and first then ns.MarkSub(step, plan[first], true)
+  local plan, now, near = ns.NowRow(step)
+  if near then ns.SnoozeNearby()
+  elseif plan and now then ns.MarkSub(step, plan[now], true)
   elseif not ns.StepState(step) then ns.ToggleDone(step) end
 end
 

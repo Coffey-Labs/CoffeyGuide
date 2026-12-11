@@ -353,7 +353,8 @@ if target then
   print("detect: first quest at", firstIdx, "missed:", missed[firstIdx] and "yes" or "no", "cursor at", first, "passed by", ns.MissedCount(missed))
   assert(missed[firstIdx], "an untouched quest before three active ones should count as passed by")
   ns.Fire("Refresh")
-  ns.db.compact = true; ns.Fire("Refresh"); ns.db.density = "detailed"; ns.db.compact = false; ns.Fire("Refresh")
+  ns.db.compact = true; ns.Fire("Refresh"); ns.db.classFlair = false; ns.db.compact = false; ns.Fire("Refresh")
+  ns.db.classFlair = true; ns.Fire("Refresh")
   ns.Fire("ShowWelcome", true)
   C_Map = nil
 else

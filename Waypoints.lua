@@ -168,15 +168,16 @@ ns.On("Login", function()
   W.UpdateArrowVisibility()
 end)
 
--- The target is the current quest-plan sub-step when the step has a plan, else the step itself.
+-- The target is the objective in the tracker's NOW card when the step has a plan (the plan's
+-- current row, or a ready turn-in close by), else the step itself.
 -- A sub-step with no known location clears the arrow rather than falling back to the step's
 -- own waypoints, which are the zone's hubs and would point somewhere unrelated.
 local function CurrentTarget()
   local step = ns.route[ns.ViewIndex()]
   if not step then return nil end
-  local plan, first = ns.PlanProgress(step)
-  if plan and first then
-    return { id = step.id .. ":" .. first, title = ns.SubText(plan[first]), wp = ns.SubWaypoints(plan[first]) }
+  local plan, now = ns.NowRow(step)
+  if plan and now then
+    return { id = step.id .. ":" .. now, title = ns.SubText(plan[now]), wp = ns.SubWaypoints(plan[now]) }
   end
   return step
 end
