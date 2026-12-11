@@ -64,15 +64,19 @@ end
 local function QuestID(s) return s.quest and s.quest[2] end
 
 local function PlayerMatches(s)
-  return not s.races or ns.Contains(s.races, ns.player.race)
+  if s.races and not ns.Contains(s.races, ns.player.race) then return false end
+  if s.classes and not ns.Contains(s.classes, ns.player.class) then return false end
+  if s.notClasses and ns.Contains(s.notClasses, ns.player.class) then return false end
+  return true
 end
 
--- Sub-steps of a route step for this player's race (cached; the race never changes).
-local planCache, planCacheRace = {}, nil
+-- Sub-steps of a route step for this player's race and class (cached; neither changes).
+local planCache, planCacheWho = {}, nil
 function ns.PlanFor(step)
   local plan = step and ns.PLANS[step.id]
   if not plan then return nil end
-  if planCacheRace ~= ns.player.race then planCache, planCacheRace = {}, ns.player.race end
+  local who = tostring(ns.player.race) .. ":" .. tostring(ns.player.class)
+  if planCacheWho ~= who then planCache, planCacheWho = {}, who end
   local out = planCache[step.id]
   if out then return out end
   out = {}
@@ -182,6 +186,21 @@ function ns.MarkSub(step, s, value)
   ns.Fire("Refresh")
 end
 
+-- A row that can't be done yet returns a short reason: its quest needs a higher level (lvl),
+-- or a quest that has to be turned in first (after = { questID, ... }). The data takes both
+-- from QuestieDB. The tracker moves on to the next row and comes back when it opens up.
+function ns.SubWaiting(s, names)
+  if not s then return nil end
+  if s.lvl and (ns.player.level or 1) < s.lvl then return ("from level %d"):format(s.lvl) end
+  if s.after then
+    for _, id in ipairs(s.after) do
+      if not ns.IsQuestDone({ nil, id }) then
+        return "after " .. ((names and names[id]) or "an earlier quest")
+      end
+    end
+  end
+end
+
 -- How many different quests past a sub-step must show progress before an untouched
 -- quest is treated as passed by (never picked up, or abandoned).
 local MISSED_AFTER = 3
@@ -204,10 +223,10 @@ function ns.PlanProgress(step)
   if not step then return nil end
   local key = ns.MemoKey()
   local m = memo[step.id]
-  if m and m.key == key then return m.plan, m.first, m.done, m.missed end
-  local plan, first, done, missed = Compute(step)
-  memo[step.id] = { key = key, plan = plan, first = first, done = done, missed = missed }
-  return plan, first, done, missed
+  if m and m.key == key then return m.plan, m.first, m.done, m.missed, m.waiting end
+  local plan, first, done, missed, waiting = Compute(step)
+  memo[step.id] = { key = key, plan = plan, first = first, done = done, missed = missed, waiting = waiting }
+  return plan, first, done, missed, waiting
 end
 
 Compute = function(step)
@@ -227,22 +246,77 @@ Compute = function(step)
       end
     end
   end
+  -- Rows not available yet: an accept that needs a higher level or an earlier turn-in, and the
+  -- other rows of that quest while it waits.
+  -- A wait is "soon" when it should clear while the player is still here: one level to go, or
+  -- every quest it needs is already in the log. Only those keep the plan open and are never
+  -- counted as passed by; anything further off is treated like any other untouched quest.
+  local names, waitQ, waiting = {}, {}, {}
+  for _, s in ipairs(plan) do
+    if s.quest and s.quest[2] then names[s.quest[2]] = s.quest[1] end
+  end
+  local level = ns.player.level or 1
+  local turninAt = {}
+  for i, s in ipairs(plan) do
+    if s.act == "turnin" and keyAt[i] then turninAt[keyAt[i]] = i end
+  end
+  for i, s in ipairs(plan) do
+    if s.act == "accept" and not doneAt[i] and keyAt[i] then
+      local why = ns.SubWaiting(s, names)
+      if why then
+        -- An unfinished prerequisite only clears "soon" if it's in the log and this plan has
+        -- its open turn-in; otherwise nothing here would ever clear the wait.
+        local soon = not (s.lvl and level < s.lvl - 1)
+        for _, id in ipairs(s.after or {}) do
+          if not ns.IsQuestDone({ nil, id }) then
+            local t = turninAt[id]
+            if not (ns.IsQuestActive({ nil, id }) and t and not doneAt[t]) then soon = false end
+          end
+        end
+        waitQ[keyAt[i]] = soon and "soon" or "later"
+        waiting[i] = why
+      end
+    end
+  end
+  for i = 1, n do
+    if keyAt[i] and waitQ[keyAt[i]] and not doneAt[i] and not waiting[i] then
+      local acc
+      for j = 1, n do if keyAt[j] == keyAt[i] and plan[j].act == "accept" then acc = j; break end end
+      waiting[i] = acc and waiting[acc] or true
+    end
+  end
+  -- Where each quest really opens up: after the last turn-in of any quest it needs.
+  local effPos = {}
+  for k, p in pairs(firstPos) do effPos[k] = p end
+  for i, s in ipairs(plan) do
+    if s.act == "accept" and s.after and keyAt[i] then
+      for _, id in ipairs(s.after) do
+        local t = turninAt[id]
+        if t and t > effPos[keyAt[i]] then effPos[keyAt[i]] = t end
+      end
+    end
+  end
   -- Open turn-ins of quests in the log, by position: accepts after them may be follow-ups.
   local openTurninBefore, open = {}, false
   for i, s in ipairs(plan) do
     openTurninBefore[i] = open
     if s.act == "turnin" and s.quest and not doneAt[i] and ns.IsQuestActive(s.quest) then open = true end
   end
+  -- Quests are counted at the place they open up (effPos), so a quest that waits for an earlier
+  -- turn-in isn't passed by while the player is still working toward it.
+  local byPos = {}
+  for k, p in pairs(effPos) do byPos[p] = byPos[p] or {}; table.insert(byPos[p], k) end
   local missed, missedKey, ahead = {}, {}, 0
   for i = n, 1, -1 do
-    local k = keyAt[i]
-    if k and firstPos[k] == i then
+    for _, k in ipairs(byPos[i] or {}) do
+      local fp = firstPos[k]
       if touched[k] then
         ahead = ahead + 1
-      elseif not doneAt[i] and ahead >= MISSED_AFTER and not openTurninBefore[i] then
+      elseif not doneAt[fp] and waitQ[k] ~= "soon" and ahead >= MISSED_AFTER and not openTurninBefore[fp] then
         missedKey[k] = true
       end
-    elseif not k and not doneAt[i] and (plan[i].act == "fp" or plan[i].act == "hs") and ahead >= MISSED_AFTER + 1 then
+    end
+    if not keyAt[i] and not doneAt[i] and (plan[i].act == "fp" or plan[i].act == "hs") and ahead >= MISSED_AFTER + 1 then
       missed[i] = true
     end
   end
@@ -253,9 +327,16 @@ Compute = function(step)
   if ns.MissedCount(missed) > n * 0.4 then missed = {} end
   local first
   for i = 1, n do
-    if not doneAt[i] and not missed[i] then first = i; break end
+    if not doneAt[i] and not missed[i] and not waiting[i] then first = i; break end
   end
-  return plan, first, done, missed
+  -- Only waiting rows left: show the first that should open up soon rather than calling the
+  -- plan finished. Rows waiting on something further off don't hold the step open.
+  if not first then
+    for i = 1, n do
+      if not doneAt[i] and not missed[i] and keyAt[i] and waitQ[keyAt[i]] == "soon" then first = i; break end
+    end
+  end
+  return plan, first, done, missed, waiting
 end
 
 function ns.MissedCount(missed)
@@ -345,8 +426,39 @@ function ns.ScanLogCompletion()
   end
 end
 
+-- Ticks are saved by row number, so a plan whose rows changed in an update would tick the wrong
+-- rows. Each plan's layout (row types and quest IDs) is fingerprinted; when it changes, that
+-- plan's saved ticks are dropped. Quest rows re-tick from quest history and travel rows from
+-- known flight paths, the bind point and later progress, so little is lost.
+local function LayoutSig(plan)
+  local h = 5381
+  for _, s in ipairs(plan) do
+    local part = (s.act or "") .. ((s.quest and (s.quest[2] or s.quest[1])) or "") .. ";"
+    for c = 1, #part do h = (h * 33 + part:byte(c)) % 2147483647 end
+  end
+  return h
+end
+
+-- Plans whose rows moved in the release that started fingerprinting: characters with no
+-- fingerprints yet keep their other ticks and only lose these.
+local CHANGED_BEFORE_SIGS = { h_valley_of_trials = true, a_darkshore = true, a_hyjal = true,
+  a_dustwallow = true, h_alterac_arathi = true, h_stv_swamp = true }
+
+function ns.CheckPlanLayouts()
+  local c = ns.char
+  local first = c.planSig == nil
+  c.plan, c.planSig = c.plan or {}, c.planSig or {}
+  for id, plan in pairs(ns.PLANS) do
+    local sig = LayoutSig(plan)
+    if c.planSig[id] ~= sig then
+      if not first or CHANGED_BEFORE_SIGS[id] then c.plan[id] = nil end
+      c.planSig[id] = sig
+    end
+  end
+end
+
 ns.On("Login", function()
-  ns.char.plan = ns.char.plan or {}
+  ns.CheckPlanLayouts()
   if ns.db.useQuestie == nil then ns.db.useQuestie = true end
   ns.ScanLogCompletion()
 end)
