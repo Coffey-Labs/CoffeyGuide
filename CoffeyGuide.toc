@@ -42,9 +42,11 @@ Data\plans_alliance_1_17.lua
 Data\plans_alliance_17_32.lua
 Data\plans_alliance_32_48.lua
 Data\plans_alliance_48_60.lua
+Data\attunements.lua
 
 Core.lua
 Plans.lua
+Attunements.lua
 Detect.lua
 History.lua
 Waypoints.lua

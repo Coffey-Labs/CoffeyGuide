@@ -165,6 +165,24 @@ local function Create()
   frame.reminder:SetScript("OnClick", function(self) if self.idx then ns.SetView(self.idx) end end)
   UI.Tooltip(frame.reminder, "Still open", "A class quest or mount you've outleveled without doing. It no longer holds up the route. Click to view it; Done or Skip there clears the reminder.")
 
+  -- Attunement step that fits this part of the route. Click for its waypoint.
+  frame.attune = CreateFrame("Button", nil, frame)
+  frame.attune:SetSize(W - 24, 16)
+  frame.attune.text = UI.Text(frame.attune, "GameFontHighlightSmall")
+  frame.attune.text:SetPoint("LEFT"); frame.attune.text:SetWidth(W - 24)
+  if frame.attune.text.SetMaxLines then frame.attune.text:SetMaxLines(1) end
+  frame.attune:SetScript("OnClick", function(self) if self.target then ns.Fire("SetWaypoints", self.target, true) end end)
+  frame.attune:SetScript("OnEnter", function(self)
+    if not (self.chain and GameTooltip) then return end
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetText(self.chain.title .. " attunement", 1, 0.82, 0)
+    GameTooltip:AddLine(self.step.quests[1][1], 1, 1, 1)
+    GameTooltip:AddLine(self.step.text or "", 0.8, 0.8, 0.8, true)
+    GameTooltip:AddLine("Click for the waypoint. The Attunements tab has the whole chain.", 0.5, 0.5, 0.5, true)
+    GameTooltip:Show()
+  end)
+  frame.attune:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
   -- Compact action line: checkbox + the next objective.
   frame.action = CreateFrame("Button", nil, frame)
   frame.action:SetSize(W - 20, 18)
@@ -280,7 +298,7 @@ local ALL_BODY
 local function HideAll()
   ALL_BODY = ALL_BODY or { frame.classIcon, frame.who, frame.spec, frame.bar, frame.kindIcon, frame.title, frame.band,
     frame.body, frame.planHeader, frame.talentRow, frame.tip, frame.nextLine, frame.prev, frame.nextB, frame.cur,
-    frame.done, frame.skip, frame.wp, frame.action, frame.banner, frame.reminder }
+    frame.done, frame.skip, frame.wp, frame.action, frame.banner, frame.reminder, frame.attune }
   for _, w in ipairs(ALL_BODY) do w:Hide() end
   frame.kindBorder:Hide()
   for _, r in ipairs(frame.qrows) do r:Hide() end
@@ -512,6 +530,18 @@ local function Refresh()
       frame.tip:Show()
       y = y + frame.tip:GetStringHeight() + 6
     end
+  end
+
+  -- Attunement step that fits here.
+  local chain, astep, ai = ns.AttunementHint(step)
+  if chain then
+    frame.attune.chain, frame.attune.step = chain, astep
+    frame.attune.target = ns.AttuneTarget(chain, astep, ai)
+    frame.attune.text:SetText(("|TInterface\\Icons\\INV_Misc_Key_14:14|t %s%s:|r %s"):format(ns.C("cur"),
+      chain.title, astep.quests[1][1] .. ((astep.kind == "dungeon" or astep.kind == "raid") and "  |cff808080(" .. astep.kind .. ")|r" or "")))
+    frame.attune:ClearAllPoints(); frame.attune:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
+    frame.attune:Show()
+    y = y + 18
   end
 
   -- Next step preview.
