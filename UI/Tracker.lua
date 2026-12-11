@@ -178,7 +178,7 @@ local function Create()
     GameTooltip:SetText(self.chain.title .. " attunement", 1, 0.82, 0)
     GameTooltip:AddLine(self.step.quests[1][1], 1, 1, 1)
     GameTooltip:AddLine(self.step.text or "", 0.8, 0.8, 0.8, true)
-    GameTooltip:AddLine("Click for the waypoint. The Attunements tab has the whole chain.", 0.5, 0.5, 0.5, true)
+    GameTooltip:AddLine((self.target and "Click for the waypoint. " or "") .. "The Attunements tab has the whole chain.", 0.5, 0.5, 0.5, true)
     GameTooltip:Show()
   end)
   frame.attune:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -536,7 +536,7 @@ local function Refresh()
   local chain, astep, ai = ns.AttunementHint(step)
   if chain then
     frame.attune.chain, frame.attune.step = chain, astep
-    frame.attune.target = ns.AttuneTarget(chain, astep, ai)
+    frame.attune.target = astep.wp and ns.AttuneTarget(chain, astep, ai) or nil
     frame.attune.text:SetText(("|TInterface\\Icons\\INV_Misc_Key_14:14|t %s%s:|r %s"):format(ns.C("cur"),
       chain.title, astep.quests[1][1] .. ((astep.kind == "dungeon" or astep.kind == "raid") and "  |cff808080(" .. astep.kind .. ")|r" or "")))
     frame.attune:ClearAllPoints(); frame.attune:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)

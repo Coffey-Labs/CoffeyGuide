@@ -29,15 +29,17 @@ end
 -- Returns a set of done step indexes, the done count and the index of the next open step.
 -- A chain is done in order, so a finished later step means the earlier ones are done too
 -- (covers quest history the client no longer reports). Steps marked parallel (the Test of
--- Skulls drakes) don't imply each other.
+-- Skulls drakes) can be done in any order, so they don't imply each other.
 function ns.AttuneProgress(a)
   local steps = a.steps
   local doneAt, lastDone = {}, 0
   for i, s in ipairs(steps) do
     if QuestsDone(s) then doneAt[i] = true; lastDone = i end
   end
+  -- A finished parallel step says nothing about its siblings; any other finished step does.
+  local lastParallel = lastDone > 0 and steps[lastDone].parallel
   for i = 1, lastDone - 1 do
-    if not steps[i].parallel then doneAt[i] = true end
+    if not (lastParallel and steps[i].parallel) then doneAt[i] = true end
   end
   local count, nextI = 0, nil
   for i = 1, #steps do
