@@ -20,6 +20,11 @@ uses that name and the `/fg` command.
 - Riverglades, Shen'dralas and Mount Hyjal have no published routes yet, so their
   steps follow the quest chains and quest-giver locations, and some objectives there
   have no waypoint. If a step looks wrong, skip it and open an issue.
+- **Attunements and keys**: Onyxia's Lair for both factions, the Scholomance Skeleton Key,
+  the City of Dalaran sewer key, the Shadowforge Key and the Seal of Ascension, step by step.
+  Steps that fit your leveling (the Onyxia letters in the Burning Steppes, Skeletal Fragments
+  in Eastern Plaguelands, the Dalaran key in Hillsbrad) are called out in the tracker when
+  the route gets there, and dungeon steps list what to do inside.
 - **Tracker** panel with the current step, zone progress, live objectives and the next
   talent point. Three layouts: compact (just the next action, with a checkbox), standard
   and detailed. It fades in combat, goes compact in dungeons and hides in raids and

@@ -13,6 +13,7 @@ local TABS = {
   { key = "professions", label = "Professions",    icon = "Interface\\Icons\\Trade_BlackSmithing" },
   { key = "extras",      label = "Gold & Extras",  icon = "Interface\\Icons\\INV_Misc_Coin_01" },
   { key = "dungeons",    label = "Dungeons",       icon = "Interface\\Icons\\INV_Misc_Bone_ElfSkull_01" },
+  { key = "attunements", label = "Attunements",    icon = "Interface\\Icons\\INV_Misc_Key_14" },
   { key = "settings",    label = "Settings",       icon = "Interface\\Icons\\Trade_Engineering" },
 }
 
@@ -438,7 +439,7 @@ function render.professions(list)
 end
 
 function render.extras(list)
-  Header("Gold & Extras", "Gold-making, professions advice, mounts, attunements and more. Click a tip to hide it from the tracker.")
+  Header("Gold & Extras", "Gold-making, professions advice, mounts and more (attunements have their own tab). Click a tip to hide it from the tracker.")
   SetSelector(nil)
   local level = ns.player.level or 1
   local groups = { { "gold", "Gold" }, { "profession", "Professions" }, { "extra", "Extras" } }
@@ -470,6 +471,16 @@ function render.extras(list)
   end
 end
 
+-- "Attunement: Marshal Windsor, A Shred of Hope (Onyxia's Lair)" under a dungeon.
+local function AttuneLine(stepID)
+  local parts = {}
+  for _, e in ipairs(ns.AttunementsIn and ns.AttunementsIn(stepID) or {}) do
+    parts[#parts + 1] = table.concat(e.names, ", ") .. " |cffaaaaaa(" .. e.chain.title .. ")|r"
+  end
+  if #parts == 0 then return "" end
+  return "\n" .. ns.C("cur") .. "Attunement:|r " .. table.concat(parts, "; ")
+end
+
 function render.dungeons(list)
   Header("Dungeons", "Dungeons on your route. Highlighted ones match your level.")
   SetSelector(nil)
@@ -483,12 +494,56 @@ function render.dungeons(list)
     if s.kind == "dungeon" then
       local inRange = (s.min or 1) <= level and level <= (s.max or 60)
       list:Add({ icon = ns.KIND_ICONS.dungeon, title = (s.title or "") .. (inRange and ("  " .. ns.C("good") .. "(your level)|r") or ""),
-        sub = ns.BandText(s) .. "  |cffaaaaaa" .. (s.zone or "") .. "|r\n" .. (s.text or ""),
+        sub = ns.BandText(s) .. "  |cffaaaaaa" .. (s.zone or "") .. "|r\n" .. (s.text or "") .. AttuneLine(s.id),
         dim = level > (s.max or 60) + 3, highlight = inRange,
         onClick = function() if s.wp then ns.Fire("SetWaypoints", s, true) end end })
     end
   end
 end
+local KIND_LABEL = { world = "open world", city = "city", dungeon = "dungeon", raid = "raid group" }
+
+function render.attunements(list)
+  Header("Attunements & Keys", "Keys and raid attunements for your faction. Steps that fit your leveling are called out in the tracker when you get there. Click a step for its waypoint.")
+  SetSelector(nil)
+  local level = ns.player.level or 1
+  ns.char.attuneHide = ns.char.attuneHide or {}
+  for _, a in ipairs(ns.AttunementsForPlayer()) do
+    local doneAt, count, nextI = ns.AttuneProgress(a)
+    local finished = not nextI
+    list:Add({ header = true, title = ("%s: %s  |cffaaaaaa%d of %d|r"):format(a.title, a.reward or "", count, #a.steps) })
+    local hidden = ns.char.attuneHide[a.id]
+    list:Add({ icon = "Interface\\Icons\\INV_Misc_Key_14",
+      title = finished and (ns.C("good") .. "Done|r") or (a.summary or ""),
+      sub = (a.status or "") .. (finished and "" or ("\n" .. (hidden and "|cff808080Hidden from the tracker. Click to show it again.|r"
+        or "|cff808080Called out in the tracker. Click to hide it there.|r"))),
+      dim = finished,
+      onClick = not finished and function()
+        ns.char.attuneHide[a.id] = not ns.char.attuneHide[a.id] or nil
+        ns.Fire("Refresh")
+      end or nil })
+    if not finished then
+      for i, s in ipairs(a.steps) do
+        local done = doneAt[i]
+        local active = not done and ns.AttuneStepActive(s)
+        local fits = ns.AttuneFitsText(s)
+        local early = level < (s.lvl or 1)
+        list:Add({
+          status = done and UI.STATUS.done or (i == nextI and UI.STATUS.current or UI.STATUS.todo),
+          icon = (s.kind == "dungeon" or s.kind == "raid") and ns.KIND_ICONS.dungeon or ns.KIND_ICONS.quest,
+          title = s.quests[1][1] .. "  |cffaaaaaa" .. (KIND_LABEL[s.kind] or "") .. "|r"
+            .. (active and ("  " .. ns.C("good") .. "(in your log)|r") or "")
+            .. (early and not done and ("  |cff808080(level " .. s.lvl .. ")|r") or ""),
+          sub = (s.text or "") .. (fits and not done and ("\n" .. ns.C("cur") .. "Fits your route:|r " .. fits) or ""),
+          dim = done, highlight = i == nextI,
+          onClick = s.wp and function() ns.Fire("SetWaypoints", ns.AttuneTarget(a, s, i), true) end or nil,
+        })
+      end
+    end
+    if a.source then list:Add({ title = "|cff808080Source: " .. a.source .. "|r" }) end
+  end
+  for _, note in ipairs(ns.ATTUNEMENT_NOTES or {}) do list:Add({ title = "|cffaaaaaa" .. note .. "|r" }) end
+end
+
 ---------------------------------------------------------------------------
 -- Settings (grouped, scrollable). Built into the guide's Settings tab and into the
 -- game's Options > AddOns page; both copies read the same saved values when shown.
