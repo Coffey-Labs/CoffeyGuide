@@ -439,10 +439,23 @@ local function LayoutSig(plan)
   return h
 end
 
+ns.PlanLayoutSig = LayoutSig
+
 -- Plans whose rows moved in the release that started fingerprinting: characters with no
 -- fingerprints yet keep their other ticks and only lose these.
 local CHANGED_BEFORE_SIGS = { h_valley_of_trials = true, a_darkshore = true, a_hyjal = true,
   a_dustwallow = true, h_alterac_arathi = true, h_stv_swamp = true }
+
+-- Plans reordered since: when a character's fingerprint is the layout before the reorder,
+-- its ticks move with their rows (old row number -> new) instead of being dropped.
+local REMAPS = {
+  -- 3.4.0: XP-aware route pass (walk through level-appropriate mobs, not empty ground).
+  a_azshara = { from = 1020693871, rows = { [57] = 60, [58] = 57, [59] = 58, [60] = 59, [61] = 62, [62] = 61 } },
+  h_winterspring = { from = 550047373, rows = { [34] = 35, [35] = 36, [36] = 39, [37] = 34, [38] = 37, [39] = 38 } },
+  h_silithus = { from = 1880285409, rows = { [51] = 56, [52] = 51, [53] = 52, [54] = 53, [55] = 54, [56] = 55 } },
+  a_loch_redridge = { from = 27296045, rows = { [52] = 55, [53] = 52, [54] = 53, [55] = 54, [56] = 57, [57] = 56,
+    [70] = 71, [71] = 70 } },
+}
 
 function ns.CheckPlanLayouts()
   local c = ns.char
@@ -451,7 +464,14 @@ function ns.CheckPlanLayouts()
   for id, plan in pairs(ns.PLANS) do
     local sig = LayoutSig(plan)
     if c.planSig[id] ~= sig then
-      if not first or CHANGED_BEFORE_SIGS[id] then c.plan[id] = nil end
+      local r = REMAPS[id]
+      if r and c.planSig[id] == r.from and c.plan[id] then
+        local moved = {}
+        for i, v in pairs(c.plan[id]) do moved[r.rows[i] or i] = v end
+        c.plan[id] = moved
+      elseif not first or CHANGED_BEFORE_SIGS[id] then
+        c.plan[id] = nil
+      end
       c.planSig[id] = sig
     end
   end
