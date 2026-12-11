@@ -169,13 +169,14 @@ ns.On("Login", function()
 end)
 
 -- The target is the current quest-plan sub-step when the step has a plan, else the step itself.
+-- A sub-step with no known location clears the arrow rather than falling back to the step's
+-- own waypoints, which are the zone's hubs and would point somewhere unrelated.
 local function CurrentTarget()
   local step = ns.route[ns.ViewIndex()]
   if not step then return nil end
   local plan, first = ns.PlanProgress(step)
   if plan and first then
-    local wps = ns.SubWaypoints(plan[first])
-    if wps then return { id = step.id .. ":" .. first, title = ns.SubText(plan[first]), wp = wps } end
+    return { id = step.id .. ":" .. first, title = ns.SubText(plan[first]), wp = ns.SubWaypoints(plan[first]) }
   end
   return step
 end
@@ -197,6 +198,5 @@ ns.On("WaypointCurrent", function(announce)
   if target then W.Set(target, announce ~= false) end
 end)
 ns.On("SettingsChanged", function()
-  local step = ns.route[ns.ViewIndex()]
-  W.Set(step, false)
+  W.Set(CurrentTarget(), false)
 end)
