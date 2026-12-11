@@ -647,7 +647,78 @@ function ns.CheckArrival()
   ns.Fire("Refresh")
   return true
 end
-if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(2, function() pcall(ns.CheckArrival) end) end
+---------------------------------------------------------------------------
+-- NOW: the row the tracker, the Done key and the arrow work on
+---------------------------------------------------------------------------
+-- Usually the plan's first open row. A quest that is ready to hand in, whose turn-in comes later
+-- in this zone's plan and whose NPC is within NEARBY yards, goes first while you're close: you're
+-- passing by, so hand it in now. The plan order and saved progress don't change. "Later" snoozes
+-- one until you move AWAY yards off or the plan reaches it.
+local NEARBY, AWAY = 100, 150
+local snoozed = {}
+
+local function RowDistance(s)
+  if not HBD then return nil end
+  local wps = ns.SubWaypoints(s)
+  local wp = wps and wps[1]
+  if not (wp and wp[1]) then return nil end
+  local px, py, pmap = HBD:GetPlayerZonePosition()
+  if not px then return nil end
+  return HBD:GetZoneDistance(pmap, px, py, wp[1], wp[2] / 100, wp[3] / 100)
+end
+
+local function NearbyTurnin(step, plan, first)
+  if not (ns.db and ns.db.nearbyTurnin ~= false) then return nil end
+  local best, bestD, count = nil, nil, 0
+  for i = first + 1, #plan do
+    local s = plan[i]
+    local id = s.act == "turnin" and QuestID(s)
+    if id and ns.logComplete[id] and not ns.SubDone(step, s) then
+      local key = step.id .. ":" .. s._i
+      local d = RowDistance(s)
+      if d and d > AWAY then snoozed[key] = nil end
+      if d and d <= NEARBY and not snoozed[key] then
+        count = count + 1
+        if not bestD or d < bestD then best, bestD = i, d end
+      end
+    end
+  end
+  if best then return best, { dist = bestD, more = count - 1, key = step.id .. ":" .. plan[best]._i } end
+end
+
+-- Returns plan, the NOW row index (nil when the plan is finished) and, when NOW is a nearby
+-- turn-in, { dist, more, key }. Only the step you are on gets nearby turn-ins, not one you browse.
+function ns.NowRow(step)
+  local plan, first = ns.PlanProgress(step)
+  if not (plan and first) then return plan, first end
+  if step == ns.route[ns.CurrentIndex()] and not ns.char.view then
+    local i, near = NearbyTurnin(step, plan, first)
+    if i then return plan, i, near end
+  end
+  return plan, first
+end
+
+function ns.SnoozeNearby()
+  local step = ns.route[ns.CurrentIndex()]
+  local _, _, near = ns.NowRow(step)
+  if near then snoozed[near.key] = true; ns.Fire("Refresh") end
+end
+
+-- Refresh when the nearby turn-in shown in NOW changes as you walk.
+local lastNear
+function ns.CheckNearby()
+  if not (ns.char and ns.route and HBD) then return end
+  local step = ns.route[ns.CurrentIndex()]
+  if not step then return end
+  local _, _, near = ns.NowRow(step)
+  local key = near and near.key or false
+  if key ~= lastNear then lastNear = key; ns.Fire("Refresh")
+  elseif near then ns.Fire("NearbyMoved", near.dist) end
+end
+
+if C_Timer and C_Timer.NewTicker then
+  C_Timer.NewTicker(2, function() pcall(ns.CheckArrival); pcall(ns.CheckNearby) end)
+end
 
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "TAXIMAP_OPENED", "UI_INFO_MESSAGE", "HEARTHSTONE_BOUND", "UNIT_SPELLCAST_SUCCEEDED" }) do
