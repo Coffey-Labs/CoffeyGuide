@@ -656,6 +656,7 @@ end
 -- one until you move AWAY yards off or the plan reaches it.
 local NEARBY, AWAY = 100, 150
 local snoozed = {}
+local shownKey   -- the nearby turn-in in NOW stays until AWAY yards, so it doesn't flicker at NEARBY
 
 local function RowDistance(s)
   if not HBD then return nil end
@@ -677,13 +678,17 @@ local function NearbyTurnin(step, plan, first)
       local key = step.id .. ":" .. s._i
       local d = RowDistance(s)
       if d and d > AWAY then snoozed[key] = nil end
-      if d and d <= NEARBY and not snoozed[key] then
+      if d and d <= (key == shownKey and AWAY or NEARBY) and not snoozed[key] then
         count = count + 1
         if not bestD or d < bestD then best, bestD = i, d end
       end
     end
   end
-  if best then return best, { dist = bestD, more = count - 1, key = step.id .. ":" .. plan[best]._i } end
+  if best then
+    shownKey = step.id .. ":" .. plan[best]._i
+    return best, { dist = bestD, more = count - 1, key = shownKey }
+  end
+  shownKey = nil
 end
 
 -- Returns plan, the NOW row index (nil when the plan is finished) and, when NOW is a nearby
@@ -691,7 +696,7 @@ end
 function ns.NowRow(step)
   local plan, first = ns.PlanProgress(step)
   if not (plan and first) then return plan, first end
-  if step == ns.route[ns.CurrentIndex()] and not ns.char.view then
+  if step == ns.route[ns.CurrentIndex()] and ns.ViewIndex() == ns.CurrentIndex() then
     local i, near = NearbyTurnin(step, plan, first)
     if i then return plan, i, near end
   end

@@ -792,12 +792,14 @@ function ns.ResetProgress()
   Print("progress reset."); ns.Fire("Refresh")
 end
 
--- Check off the objective shown in NOW (key binding, /cguide check and the Done button).
+-- Check off the objective shown in NOW (key binding, /cguide check, compact checkbox). A nearby
+-- turn-in in NOW ticks itself when you hand it in, so here it only steps aside (Later).
 function ns.CheckCurrent()
   local step = ns.route[ns.ViewIndex()]
   if not step then return end
-  local plan, now = ns.NowRow(step)
-  if plan and now then ns.MarkSub(step, plan[now], true)
+  local plan, now, near = ns.NowRow(step)
+  if near then ns.SnoozeNearby()
+  elseif plan and now then ns.MarkSub(step, plan[now], true)
   elseif not ns.StepState(step) then ns.ToggleDone(step) end
 end
 

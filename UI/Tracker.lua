@@ -116,6 +116,7 @@ local function MenuRow(menu, i)
   r:SetSize(200, 20)
   r.bg = r:CreateTexture(nil, "BACKGROUND"); r.bg:SetAllPoints(); r.bg:SetColorTexture(1, 1, 1, 0)
   r.text = UI.Text(r, "GameFontHighlightSmall"); r.text:SetPoint("LEFT", 10, 0); r.text:SetWidth(184)
+  if r.text.SetMaxLines then r.text:SetMaxLines(1) end
   r:SetScript("OnEnter", function(self) if self.fn then self.bg:SetColorTexture(1, 1, 1, 0.08) end end)
   r:SetScript("OnLeave", function(self) self.bg:SetColorTexture(1, 1, 1, 0) end)
   r:SetScript("OnClick", function(self)
@@ -146,18 +147,22 @@ local function BuildMenu()
   frame.menu = menu
 end
 
-local function OpenMenu()
+-- Toggle the menu, or (rebuild = true) refresh its items in place while it's open.
+local function OpenMenu(rebuild)
   local menu = frame.menu
-  if menu:IsShown() then menu:Hide(); return end
+  if menu:IsShown() and not rebuild then menu:Hide(); return end
   local idx, cur = ns.ViewIndex(), ns.CurrentIndex()
   local step = ns.route[idx]
-  if not step then return end
-  local plan, now = ns.NowRow(step)
+  if not step then menu:Hide(); return end
+  local plan, now, near = ns.NowRow(step)
   local state = ns.StepState(step)
   local items = {}
   local function head(t) items[#items + 1] = { text = "|cff808080" .. t:upper() .. "|r" } end
   local function item(t, fn) items[#items + 1] = { text = t, fn = fn } end
-  if plan and now then
+  if near then
+    head("This objective")
+    item("Later (back to the plan)", function() ns.SnoozeNearby() end)
+  elseif plan and now then
     head("This objective")
     item("Skip it", function() ns.MarkSub(step, plan[now], true) end)
   end
@@ -193,6 +198,7 @@ local function OpenMenu()
   if fs and us and us > 0 then menu:SetScale(fs / us) end
   menu:ClearAllPoints(); menu:SetPoint("TOPRIGHT", frame.dots, "BOTTOMRIGHT", 0, -2)
   menu:Show()
+  menu.stepID = step.id
 end
 
 -- THEN rows: a checkbox (click to toggle), the row itself sets a waypoint.
@@ -270,13 +276,13 @@ local function BuildNow()
   now.sub:SetPoint("TOPLEFT", now.head, "BOTTOMLEFT", 0, -3); now.sub:SetWidth(W - 112)
   now.sub:SetTextColor(0.72, 0.72, 0.72)
   if now.sub.SetMaxLines then now.sub:SetMaxLines(4) end
-  now.count = UI.Text(now, "GameFontNormalLarge")
+  now.count = UI.Text(now, "GameFontNormal")
   now.count:SetPoint("TOPRIGHT", -10, -22); now.count:SetJustifyH("RIGHT")
   now.done = UI.Button(now, CHECK .. "Done", 70, function()
     if now.onDone then now.onDone() end
   end, "primary")
   UI.Tooltip(now.done, "Done", function()
-    return { now.whole and "Mark this step done. Undo is in the ⋯ menu." or "Mark this objective done.",
+    return { now.whole and "Mark this step done. Undo is in the menu (top right)." or "Mark this objective done.",
       "Key binding: Options > Keybindings > AddOns." }
   end)
   now.map = UI.Button(now, "Show on map", 92, function() ns.Fire("WaypointCurrent", true) end)
@@ -575,7 +581,6 @@ local function Refresh()
   local p = ns.player
   p.level = UnitLevel("player")
   HideAll()
-  if frame.menu:IsShown() then frame.menu:Hide() end
 
   local cur = ns.CurrentIndex()
   local idx = ns.ViewIndex()
@@ -638,10 +643,11 @@ local function Refresh()
   elseif state == "outleveled" then status = status .. "  |cff808080outleveled|r" end
   if step.optional then status = status .. "  " .. ns.C("info") .. "optional|r" end
   frame.band:ClearAllPoints(); frame.band:SetPoint("TOPLEFT", frame.title, "BOTTOMLEFT", 0, -2)
+  if frame.band.SetMaxLines then frame.band:SetMaxLines(2) end
   frame.band:SetText(ns.BandText(step) .. "  |cff808080·|r  " .. ProgressWords(zf) .. status)
   frame.band:Show()
 
-  local y = 44
+  local y = math.max(44, 10 + frame.title:GetStringHeight() + 2 + frame.band:GetStringHeight() + 4)
   frame.bar:SetSize(W - 20, 4)
   frame.bar:SetMinMaxValues(0, 1); frame.bar:SetValue(zf)
   frame.bar.text:SetText("")
@@ -671,6 +677,8 @@ local function Refresh()
   now.sub:SetShown(c.sub ~= nil and c.sub ~= "")
   now.count:SetText(c.count and (UI.AccentHex() .. c.count .. "|r") or "")
   now.count:SetShown(c.count ~= nil)
+  local cw = c.count and (now.count:GetStringWidth() + 14) or 0
+  now.head:SetWidth(W - 78 - math.max(34, cw)); now.sub:SetWidth(W - 112)
   local textH = now.head:GetStringHeight() + ((c.sub and c.sub ~= "") and (now.sub:GetStringHeight() + 3) or 0)
   local by = 24 + textH + 8
   now.onDone, now.whole = c.onDone, c.s == nil
@@ -711,7 +719,7 @@ local function Refresh()
         n = n + 1
         local r = ThenRow(n)
         r.s, r.label = s, nil
-        r.box:Show()
+        r.box:Show(); r.box:EnableMouse(true)
         r.box.tex:SetTexture(UI.STATUS.todo)
         local head, sub = Split(s)
         local prog = ns.SubProgress(s)
@@ -729,7 +737,7 @@ local function Refresh()
         local name = type(q) == "table" and q[1] or q
         local r = ThenRow(n)
         r.s, r.label = nil, name
-        r.box:Show()
+        r.box:Show(); r.box:EnableMouse(false)
         if ns.IsQuestDone(q) then r.box.tex:SetTexture(UI.STATUS.done); r.text:SetText(ns.C("good") .. name .. "|r")
         elseif ns.IsQuestActive(q) then r.box.tex:SetTexture(UI.STATUS.current); r.text:SetText(name .. "  |cff808080(in your log)|r")
         else r.box.tex:SetTexture(UI.STATUS.todo); r.text:SetText("|cffaaaaaa" .. name .. "|r") end
@@ -826,12 +834,22 @@ end)
 -- Wiring
 ---------------------------------------------------------------------------
 ns.On("Login", function() Create(); Refresh(); ApplyContext() end)
-ns.On("Refresh", Refresh)
+ns.On("Refresh", function()
+  Refresh()
+  -- Keep the menu open across refreshes (quest log updates come often); close it only when
+  -- the step it was opened for is no longer the one shown.
+  local menu = frame and frame.menu
+  if menu and menu:IsShown() then
+    local step = ns.route[ns.ViewIndex()]
+    if frame:IsShown() and step and step.id == menu.stepID then OpenMenu(true) else menu:Hide() end
+  end
+end)
 -- The distance on a nearby turn-in updates as you walk, without a full refresh.
 ns.On("NearbyMoved", function(dist)
-  if not (frame and frame:IsShown() and frame.now:IsShown()) then return end
+  if not (frame and frame:IsShown()) then return end
   local _, _, near = ns.NowRow(ns.route[ns.ViewIndex()])
-  if near then
+  if near and IsCompact() then Refresh()
+  elseif near then
     frame.now.label:SetText(ns.C("cur") .. "NOW|r   " .. ns.C("good") .. ("READY · %d YD|r"):format(dist)
       .. (near.more > 0 and ("  |cff808080+" .. near.more .. " more here|r") or ""))
   end
