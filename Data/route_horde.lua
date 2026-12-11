@@ -425,8 +425,9 @@ ns.AddSteps{
 
   { id = "h_dungeon_alcaz", min = 48, max = 53,
     title = "Alcaz Prison", zone = "Dustwallow Marsh", map = 1445, kind = "dungeon",
-    text = "New dungeon (48-53) on Alcaz Island off NE Dustwallow: from the dock take the path up the hill to the prison building at the north end; the portal is in its cellar.",
+    text = "New dungeon (48-53) on Alcaz Island off NE Dustwallow: from the dock take the path up the hill to the prison building at the north end; the portal is in its cellar. Inside, The Man in the Iron Chains: take the Alcaz Shackle Key from The Questioner and free Mason Connery near the last boss; since Dec 9 you can hand it in to him at the entrance.",
     faction = "Horde", optional = true,
+    quests = { { "The Man in the Iron Chains", 96335 } },
     wp = { { 1445, 75.3, 14.1, "Alcaz Prison entrance" } },
     source = FDJ },
 

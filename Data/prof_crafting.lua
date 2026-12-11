@@ -258,7 +258,7 @@ ns.PROFESSIONS["Enchanting"] = {
   recipes = {
     "Enchanted Lute (NEW camp object, skill 20: Simple Wood + Strange Dust): at 60 seated allies get +308 armor, +13 stats, +22 resists (no stack with Mark of the Wild).",
     "Blueprint: Arcane Salvager (140): replaces the Lute, more efficient disenchanting. Blueprint: Arcane Forge (300, Maker's Spark).",
-    "Enchant Necklace - Strength/Agility/Deflection/Spell Power/Healing Power (NEW, 210): Merchant's Favor formulas (120 favor); need Alchemy dyes/acid.",
+    "Enchant Necklace - Strength/Agility/Deflection/Spell Power/Healing Power (NEW, 210): Merchant's Favor formulas (120 favor); need Alchemy dyes/acid. Deflection (and Enchant Bracer - Lesser Deflection) gives the full +5 Defense since Dec 9.",
     "Enchant Weapon - Insight / Recovery / Revelation (NEW, 140): proc enchants for hybrids; Insight from Merchant's Favor (45 favor).",
     "Relics (NEW, from 130): enchanters make idols, librams and totems; epic tier at 300 uses Malleable Essence of Nature (DE Hyjal Summit/Barrow Deeps gear).",
     "Molten/Frozen/Dormant Heart of the Mountain (NEW, 265): trinkets from Blood of the Mountain + elemental essence + 3 Small Brilliant Shards.",

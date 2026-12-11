@@ -336,8 +336,9 @@ ns.AddSteps{
 
   { id = "x_world_buffs", min = 1, max = 60, kind = "extra", optional = true,
     title = "World buffs while leveling",
-    text = "Rend's head (UBRS) gives Warchief's Blessing / Might of Stormwind. Since Nov 12 heralds also reach the Crossroads and Razor Hill (Horde) and Goldshire, Lakeshire and Sentinel Hill (Alliance). Buffs no longer work in raids and, since Nov 17, always drop on death (Dire Maul Tribute buffs too since Dec 3). Since Nov 23 they stay on when you change zones.",
-    source = WT .. "/news/forever-world-buffs-now-provided-in-razor-hill-goldshire-lakeshire-sentinel-hill/" },
+    text = "Rend's head (UBRS) gives Warchief's Blessing / Might of Stormwind; Onyxia's head gives Rallying Cry of the Dragonslayer. Since Dec 9 all three reach every capital city (Orgrimmar, Undercity, Thunder Bluff, Stormwind, Ironforge, Darnassus) but no longer the Crossroads, Razor Hill, Goldshire, Lakeshire or Sentinel Hill: to get one at low level, be in your nearest capital when a head is turned in. Buffs don't work in raids and, since Nov 17, always drop on death (Dire Maul Tribute buffs too since Dec 3). Since Nov 23 they stay on when you change zones.",
+    -- Nov 12 town heralds: WT .. "/news/forever-world-buffs-now-provided-in-razor-hill-goldshire-lakeshire-sentinel-hill/"
+    source = "https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-december-9-2026" },
 
   { id = "x_tougher_world", min = 1, max = 60, kind = "extra", optional = true,
     title = "More health, harder hits (Dec 1)",
