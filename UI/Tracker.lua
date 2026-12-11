@@ -406,7 +406,7 @@ local function Refresh()
   y = y + math.max(36, frame.title:GetStringHeight() + frame.band:GetStringHeight() + 4) + 8
 
   local detailed = Detailed()
-  local qplan, first, pdone, missed = ns.PlanProgress(step)
+  local qplan, first, pdone, missed, waiting = ns.PlanProgress(step)
   local hasPlan = qplan and #qplan > 0
 
   -- Step text: always in detailed mode; in standard mode only when there's no plan to follow.
@@ -462,6 +462,8 @@ local function Refresh()
         local text = ns.SubText(s)
         if isDone then text = ns.C("good") .. Plain(text) .. "|r"
         elseif isMissed then text = "|cff707070" .. Plain(text) .. "  (passed by)|r"
+        elseif waiting and waiting[i] then
+          text = "|cff808080" .. Plain(text) .. (type(waiting[i]) == "string" and ("  (" .. waiting[i] .. ")") or "") .. "|r"
         elseif not isCur then text = "|cffaaaaaa" .. Plain(text) .. "|r" end
         local prog = not isDone and not isMissed and ns.SubProgress(s)
         if prog then text = text .. "  |cffaaaaaa(" .. prog .. ")|r" end

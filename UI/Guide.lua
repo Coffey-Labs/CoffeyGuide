@@ -180,13 +180,15 @@ function render.questlog(list)
   local plan, first = ns.PlanProgress(step)
   if plan then
     list:Add({ header = true, title = "Quest plan: " .. (step.title or "") })
-    local _, _, _, missed = ns.PlanProgress(step)
+    local _, _, _, missed, waiting = ns.PlanProgress(step)
     for i, s in ipairs(plan) do
       local done = ns.SubDone(step, s)
       local m = missed and missed[i]
+      local w = not done and waiting and waiting[i]
       list:Add({ status = done and UI.STATUS.done or (i == first and UI.STATUS.current or UI.STATUS.todo),
         icon = ns.ACT_ICONS[s.act] or ns.ACT_ICONS.note,
-        title = ns.SubText(s) .. (m and "  |cff808080(passed by)|r" or ""), dim = done or m, highlight = i == first,
+        title = ns.SubText(s) .. (m and "  |cff808080(passed by)|r" or "")
+          .. (type(w) == "string" and ("  |cff808080(" .. w .. ")|r") or ""), dim = done or m or w, highlight = i == first,
         onCheck = function() ns.MarkSub(step, s, not done) end, checkTip = done and "Mark not done" or "Mark done",
         onClick = function()
           local wps = ns.SubWaypoints(s)
