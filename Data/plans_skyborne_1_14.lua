@@ -11,14 +11,14 @@ local function W(x, y, label) return { Z, x, y, label } end
 ---------------------------------------------------------------------------
 local function thendal(horde)
   local racialAccept = horde
-    and { act = "accept", quest = { "The Gift of Skysight", 92598 }, npc = "Ventaari Brightwish", wp = W(42.6, 24.4, "Ventaari Brightwish") }
-    or  { act = "accept", quest = { "Reading the Leylines", 92597 }, npc = "Falorne Fallwind", wp = W(43.3, 24.9, "Falorne Fallwind") }
+    and { act = "accept", quest = { "The Gift of Skysight", 92598 }, classes = { "WARRIOR", "HUNTER", "ROGUE", "SHAMAN", "DRUID" }, lvl = 2, npc = "Ventaari Brightwish", wp = W(42.6, 24.4, "Ventaari Brightwish") }
+    or  { act = "accept", quest = { "Reading the Leylines", 92597 }, classes = { "WARRIOR", "HUNTER", "ROGUE", "MAGE", "DRUID" }, lvl = 2, after = { 92461 }, npc = "Falorne Fallwind", wp = W(43.3, 24.9, "Falorne Fallwind") }
   local racialUse = horde
-    and { act = "use", quest = { "The Gift of Skysight", 92598 }, text = "Cast Skysight at the Elemental Convergence NE of Yala", wp = W(48.3, 20.6, "Elemental Convergence") }
-    or  { act = "use", quest = { "Reading the Leylines", 92597 }, text = "Cast Read Leyline at the ley line north of Yala", wp = W(46.3, 17.9, "Ley Line") }
+    and { act = "use", quest = { "The Gift of Skysight", 92598 }, classes = { "WARRIOR", "HUNTER", "ROGUE", "SHAMAN", "DRUID" }, text = "Cast Skysight at the Elemental Convergence NE of Yala", wp = W(48.3, 20.6, "Elemental Convergence") }
+    or  { act = "use", quest = { "Reading the Leylines", 92597 }, classes = { "WARRIOR", "HUNTER", "ROGUE", "MAGE", "DRUID" }, text = "Cast Read Leyline at the ley line north of Yala", wp = W(46.3, 17.9, "Ley Line") }
   local racialTurnin = horde
-    and { act = "turnin", quest = { "The Gift of Skysight", 92598 }, npc = "Ventaari Brightwish", wp = W(42.6, 24.4, "Ventaari Brightwish") }
-    or  { act = "turnin", quest = { "Reading the Leylines", 92597 }, npc = "Falorne Fallwind", wp = W(43.3, 24.9, "Falorne Fallwind") }
+    and { act = "turnin", quest = { "The Gift of Skysight", 92598 }, classes = { "WARRIOR", "HUNTER", "ROGUE", "SHAMAN", "DRUID" }, npc = "Ventaari Brightwish", wp = W(42.6, 24.4, "Ventaari Brightwish") }
+    or  { act = "turnin", quest = { "Reading the Leylines", 92597 }, classes = { "WARRIOR", "HUNTER", "ROGUE", "MAGE", "DRUID" }, npc = "Falorne Fallwind", wp = W(43.3, 24.9, "Falorne Fallwind") }
   return {
     { act = "note",   text = "Tip: brush past a small tornado for Blessing of Zephras (+40% run speed, 5 min) before long runs" },
     { act = "accept", quest = { "Coming of Age", 92460 }, npc = "Ailee Farheart", wp = W(42.8, 23.4, "Ailee Farheart") },
@@ -26,46 +26,46 @@ local function thendal(horde)
     { act = "accept", quest = { "Harmony in Balance", 92461 }, npc = "Rorian the Dayseeker", wp = W(42.1, 23.5, "Rorian the Dayseeker") },
     { act = "note",   text = "Rorian also hands out your class quest (train at the class trainer in the grove)" },
     { act = "accept", quest = { "Infestation Investigation", 92462 }, npc = "Elatrell Featherlight", wp = W(43.4, 24.8, "Elatrell Featherlight") },
-    { act = "accept", quest = { "The Anchors of Zephras", 94414 }, npc = "Halaan Hawk-Eye", wp = W(43.8, 24.1, "Halaan Hawk-Eye") },
+    { act = "accept", quest = { "The Anchors of Zephras", 94414 }, lvl = 2, npc = "Halaan Hawk-Eye", wp = W(43.8, 24.1, "Halaan Hawk-Eye") },
     { act = "use",    quest = { "The Anchors of Zephras", 94414 }, text = "Talk to Halaan and borrow Halaan's Gift to look at the distant anchor pylon", wp = W(43.8, 24.1, "Halaan Hawk-Eye") },
     { act = "turnin", quest = { "The Anchors of Zephras", 94414 }, npc = "Halaan Hawk-Eye", wp = W(43.8, 24.1, "Halaan Hawk-Eye") },
-    { act = "accept", quest = { "Falling With Style", 92474 }, npc = "Myriaal Mistwake", wp = W(43.7, 24.1, "Myriaal Mistwake") },
+    { act = "accept", quest = { "Falling With Style", 92474 }, lvl = 2, npc = "Myriaal Mistwake", wp = W(43.7, 24.1, "Myriaal Mistwake") },
     { act = "use",    quest = { "Falling With Style", 92474 }, text = "Climb the watchtower, jump off the top and cast Walk on Air to glide down", wp = W(43.7, 24.1, "Watchtower") },
-    { act = "accept", quest = { "Harvesting Windstones", 93552 }, npc = "Dalia the Collector", wp = W(43.3, 24.0, "Dalia the Collector") },
+    { act = "accept", quest = { "Harvesting Windstones", 93552 }, lvl = 2, after = { 92461 }, npc = "Dalia the Collector", wp = W(43.3, 24.0, "Dalia the Collector") },
     racialAccept,
     { act = "kill",   quest = { "Harmony in Balance", 92461 }, text = "Kill 8 Juvenile Vuldren in the meadow SE of the grove", wp = W(43.8, 25.3, "Juvenile Vuldren") },
     { act = "kill",   quest = { "Infestation Investigation", 92462 }, text = "Kill 8 Pesky Cirrusflies", wp = W(44.4, 25.9, "Pesky Cirrusflies") },
     { act = "collect",quest = { "Harvesting Windstones", 93552 }, text = "Mine 15 Windstone Clusters from the Raw Windstones around the grove", wp = W(41.9, 23.7, "Raw Windstones") },
     { act = "turnin", quest = { "Harmony in Balance", 92461 }, npc = "Rorian the Dayseeker", wp = W(42.1, 23.5, "Rorian the Dayseeker") },
     { act = "turnin", quest = { "Falling With Style", 92474 }, npc = "Rorian the Dayseeker", wp = W(42.1, 23.5, "Rorian the Dayseeker") },
-    { act = "accept", quest = { "Elemental Unrest", 92464 }, npc = "Rorian the Dayseeker", wp = W(42.1, 23.5, "Rorian the Dayseeker") },
+    { act = "accept", quest = { "Elemental Unrest", 92464 }, lvl = 2, npc = "Rorian the Dayseeker", wp = W(42.1, 23.5, "Rorian the Dayseeker") },
     { act = "turnin", quest = { "Harvesting Windstones", 93552 }, npc = "Dalia the Collector", wp = W(43.3, 24.0, "Dalia the Collector") },
     { act = "turnin", quest = { "Infestation Investigation", 92462 }, npc = "Elatrell Featherlight", wp = W(43.4, 24.8, "Elatrell Featherlight") },
-    { act = "accept", quest = { "The Cirrusfly Queen", 92463 }, npc = "Elatrell Featherlight", wp = W(43.4, 24.8, "Elatrell Featherlight") },
+    { act = "accept", quest = { "The Cirrusfly Queen", 92463 }, lvl = 2, npc = "Elatrell Featherlight", wp = W(43.4, 24.8, "Elatrell Featherlight") },
     { act = "kill",   quest = { "The Cirrusfly Queen", 92463 }, text = "Kill the Cirrusfly Queen at the SE end of the grove", wp = W(48.4, 28.5, "Cirrusfly Queen") },
     { act = "turnin", quest = { "Elemental Unrest", 92464 }, npc = "Yala Windwatcher", wp = W(47.3, 21.9, "Yala Windwatcher") },
-    { act = "accept", quest = { "Agitators", 92465 }, npc = "Yala Windwatcher", wp = W(47.3, 21.9, "Yala Windwatcher") },
+    { act = "accept", quest = { "Agitators", 92465 }, lvl = 2, npc = "Yala Windwatcher", wp = W(47.3, 21.9, "Yala Windwatcher") },
     racialUse,
     { act = "kill",   quest = { "Agitators", 92465 }, text = "Kill 6 Roiling Winds and 7 Al'Aketh Converts just north of Yala", wp = W(47.7, 21.6, "Roiling Winds / Converts") },
     { act = "turnin", quest = { "Agitators", 92465 }, npc = "Yala Windwatcher", wp = W(47.3, 21.9, "Yala Windwatcher") },
-    { act = "accept", quest = { "Return to Rorian", 92469 }, npc = "Yala Windwatcher", wp = W(47.3, 21.9, "Yala Windwatcher") },
+    { act = "accept", quest = { "Return to Rorian", 92469 }, lvl = 3, npc = "Yala Windwatcher", wp = W(47.3, 21.9, "Yala Windwatcher") },
     { act = "turnin", quest = { "The Cirrusfly Queen", 92463 }, npc = "Elatrell Featherlight", wp = W(43.4, 24.8, "Elatrell Featherlight") },
     racialTurnin,
     { act = "turnin", quest = { "Return to Rorian", 92469 }, npc = "Rorian the Dayseeker", wp = W(42.1, 23.5, "Rorian the Dayseeker") },
-    { act = "accept", quest = { "Aetheen of the Gales", 92471 }, npc = "Rorian the Dayseeker", wp = W(42.1, 23.5, "Rorian the Dayseeker") },
+    { act = "accept", quest = { "Aetheen of the Gales", 92471 }, lvl = 4, npc = "Rorian the Dayseeker", wp = W(42.1, 23.5, "Rorian the Dayseeker") },
     { act = "turnin", quest = { "Aetheen of the Gales", 92471 }, npc = "Aetheen of the Gales", wp = W(42.7, 23.7, "Aetheen of the Gales") },
-    { act = "accept", quest = { "Foul Matriarch", 92470 }, npc = "Aetheen of the Gales", wp = W(42.7, 23.7, "Aetheen of the Gales") },
-    { act = "accept", quest = { "Aggressive Encroachment", 92473 }, npc = "Valreaa Valewind", wp = W(42.4, 25.1, "Valreaa Valewind") },
+    { act = "accept", quest = { "Foul Matriarch", 92470 }, lvl = 2, npc = "Aetheen of the Gales", wp = W(42.7, 23.7, "Aetheen of the Gales") },
+    { act = "accept", quest = { "Aggressive Encroachment", 92473 }, lvl = 3, npc = "Valreaa Valewind", wp = W(42.4, 25.1, "Valreaa Valewind") },
     { act = "collect",quest = { "Aggressive Encroachment", 92473 }, text = "Collect 6 Scrawny Ursera Claws from the ursera west of the grove", wp = W(42.6, 26.0, "Scrawny Ursera") },
     { act = "kill",   quest = { "Foul Matriarch", 92470 }, obj = { "Ursera Scavenger" }, text = "Kill 8 Ursera Scavengers in the den to the west", wp = W(39.4, 26.9, "Ursera Scavengers") },
     { act = "collect",quest = { "Foul Matriarch", 92470 }, obj = { "Head of Urs'anah" }, text = "Kill Urs'anah at the back of the den and take her head", wp = W(35.6, 26.1, "Urs'anah") },
-    { act = "accept", quest = { "Al'Aketh Thugs", 92544 }, npc = "Hanaa Nightwind", wp = W(38.3, 30.2, "Hanaa Nightwind") },
+    { act = "accept", quest = { "Al'Aketh Thugs", 92544 }, lvl = 2, npc = "Hanaa Nightwind", wp = W(38.3, 30.2, "Hanaa Nightwind") },
     { act = "kill",   quest = { "Al'Aketh Thugs", 92544 }, obj = { "Al'Aketh Brute", "Al'Aketh Neophyte" }, text = "Kill 6 Al'Aketh Brutes and 4 Neophytes in the camp SW of Hanaa", wp = W(38.1, 30.8, "Al'Aketh camp") },
     { act = "kill",   quest = { "Al'Aketh Thugs", 92544 }, obj = { "Malduko Cloudcrush" }, text = "Kill Malduko Cloudcrush in the middle of the camp", wp = W(36.0, 33.5, "Malduko Cloudcrush") },
     { act = "turnin", quest = { "Al'Aketh Thugs", 92544 }, npc = "Hanaa Nightwind", wp = W(38.3, 30.2, "Hanaa Nightwind") },
     { act = "turnin", quest = { "Aggressive Encroachment", 92473 }, npc = "Valreaa Valewind", wp = W(42.4, 25.1, "Valreaa Valewind") },
     { act = "turnin", quest = { "Foul Matriarch", 92470 }, npc = "Aetheen of the Gales", wp = W(42.7, 23.7, "Aetheen of the Gales") },
-    { act = "accept", quest = { "The Next Step", 92472 }, npc = "Aetheen of the Gales", wp = W(42.7, 23.7, "Aetheen of the Gales") },
+    { act = "accept", quest = { "The Next Step", 92472 }, lvl = 3, npc = "Aetheen of the Gales", wp = W(42.7, 23.7, "Aetheen of the Gales") },
     { act = "go",     text = "Follow the road south to Shen'dar Village", wp = W(45.6, 45.5, "Shen'dar Village") },
   }
 end
@@ -160,7 +160,7 @@ local function shendar(horde)
     { act = "turnin", quest = { "Hippogryph Harassment", 92516 }, npc = "Teeri Wellwind", wp = W(44.4, 45.0, "Teeri Wellwind") },
     { act = "turnin", quest = { "A Little Beauty", 93951 }, npc = "Taleen Shimmerthread", wp = W(44.8, 44.2, "Taleen Shimmerthread") },
     { act = "accept", quest = toVal, npc = "Constable Aonda", wp = W(45.6, 45.5, "Constable Aonda") },
-    { act = "accept", quest = { "Deliver the Signet", 93948 }, npc = "Constable Aonda", wp = W(45.6, 45.5, "Constable Aonda") },
+    { act = "accept", quest = { "Deliver the Signet", 93948 }, lvl = 6, npc = "Constable Aonda", wp = W(45.6, 45.5, "Constable Aonda") },
     { act = "go",     text = "Take the road SE to Valanaar on the south coast", wp = W(66.2, 76.6, "Valanaar") },
   }
   for _, v in ipairs(rest3) do s[#s + 1] = v end
