@@ -314,6 +314,7 @@ end
 local function ScanQuestLog()
   ns.Invalidate()
   wipe(ns.activeQuests); wipe(ns.logIDs); wipe(ns.logInfo)
+  ns.logCount = 0
   local num = (GetNumQuestLogEntries and GetNumQuestLogEntries())
            or (C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetNumQuestLogEntries()) or 0
   for i = 1, num do
@@ -328,6 +329,7 @@ local function ScanQuestLog()
       end
     end
     if title and not isHeader then
+      ns.logCount = ns.logCount + 1
       ns.activeQuests[title] = true
       if id then
         ns.logIDs[id] = title
@@ -797,7 +799,7 @@ end)
 function ns.ResetProgress()
   local c = ns.char
   wipe(c.done); wipe(c.skip); wipe(c.questNames); wipe(c.plan)
-  c.view, c.lastJump, c.defer = nil, nil, nil
+  c.view, c.lastJump, c.defer, c.skipQuest = nil, nil, nil, nil
   ns.Invalidate()
   Print("progress reset."); ns.Fire("Refresh")
 end

@@ -80,9 +80,11 @@ local function PartyNote(id)
 end
 
 -- Status of the hearthstone for a "Hearth to ..." row.
+local hearthShown = false -- a cooldown is on the NOW card: refresh now and then so it counts down
 local function HearthNote(s)
   if not (s.act == "hs" and (s.text or ""):lower():find("^hearth to")) then return nil end
   local cd = ns.HearthCooldown and ns.HearthCooldown()
+  hearthShown = cd ~= nil and cd > 0
   if not cd then return nil end
   if cd <= 0 then return ns.C("good") .. "Hearthstone ready|r" end
   return ns.C("warn") .. "Hearthstone ready in " .. ns.FormatDuration(cd) .. ": fly or ride instead?|r"
@@ -338,6 +340,8 @@ local function Create()
   frame:SetScript("OnDragStart", function(self) if not ns.db.lock then self:StartMoving() end end)
   frame:SetScript("OnDragStop", function(self) SavePos(self); if ns.QuestItemButtonMoved then ns.QuestItemButtonMoved() end end)
   frame:HookScript("OnHide", function() if ns.QuestItemButton then ns.QuestItemButton(nil) end end)
+  -- Shown again (also after Alt-Z hides the whole UI): lay out again, which brings the item button back.
+  frame:HookScript("OnShow", function() if ns.QueueRefresh then ns.QueueRefresh() end end)
   frame:SetScale(ns.db.scale or 1)
   UI.Style(frame, ns.db.bgAlpha)
   ApplyPos()
@@ -685,6 +689,7 @@ local function Refresh()
   local idx = ns.ViewIndex()
   local step = ns.route[idx]
   local compact = IsCompact()
+  hearthShown = false
   local flair = Flair()
 
   if not step then
@@ -980,6 +985,10 @@ ns.On("NearbyMoved", function(dist)
       .. (near.more > 0 and ("  |cff808080+" .. near.more .. " more here|r") or ""))
   end
 end)
+if C_Timer and C_Timer.NewTicker then
+  C_Timer.NewTicker(30, function() if hearthShown and frame and frame:IsShown() then Refresh() end end)
+end
+
 -- The flight countdown ticks without a full refresh.
 ns.On("FlightTick", function()
   if not (frame and frame:IsShown()) then return end

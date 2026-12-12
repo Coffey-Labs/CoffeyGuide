@@ -28,6 +28,8 @@ local function Send(msg)
 end
 
 local function ShortName(name) return Ambiguate and Ambiguate(name, "short") or (name or ""):match("^[^-]+") end
+-- Key members by "Name" on your realm and "Name-Realm" otherwise, which UnitInParty understands.
+local function UnitKey(name) return Ambiguate and Ambiguate(name, "none") or name end
 
 -- "S|1|stepID|level|done|total|id,id,..." (quest IDs in the log, cut to fit 255 bytes).
 local function Status()
@@ -79,8 +81,8 @@ end
 ns.PartySendStatus = SendStatus
 
 local function Receive(text, sender)
-  local name = ShortName(sender)
-  if not name or name == UnitName("player") then return end
+  local name = sender and UnitKey(sender)
+  if not name or ShortName(name) == UnitName("player") and not name:find("-") then return end
   local kind, ver, rest = text:match("^(%a)|(%d+)|(.*)$")
   if not kind or ver ~= VERSION then return end
   if kind == "H" then SendStatus(true); return end
@@ -129,7 +131,7 @@ function ns.PartyStatus()
       for _, st in ipairs(ns.ALLSTEPS) do if st.id == m.step then where = "on " .. (st.title or "?"); break end end
     end
     local _, class = UnitClass and UnitClass(name)
-    out[#out + 1] = { name = name, class = class, level = m.level, where = where or "on the route" }
+    out[#out + 1] = { name = ShortName(name), class = class, level = m.level, where = where or "on the route" }
   end
   table.sort(out, function(a, b) return a.name < b.name end)
   return out
@@ -140,7 +142,7 @@ function ns.PartyHas(id)
   if not (id and Enabled()) then return nil end
   local names
   for name, m in pairs(ns.party) do
-    if m.quests[id] then names = names or {}; names[#names + 1] = name end
+    if m.quests[id] then names = names or {}; names[#names + 1] = ShortName(name) end
   end
   if names then table.sort(names) end
   return names
@@ -185,3 +187,12 @@ end)
 
 -- Our own step or quest log changed: tell the party (throttled; only when something changed).
 ns.On("Refresh", function() if ns.char then SendStatus(false) end end)
+
+-- Heartbeat: resend now and then so others know we're still here, and drop members who went
+-- quiet (left, logged off, or turned sync off).
+if C_Timer and C_Timer.NewTicker then
+  C_Timer.NewTicker(60, function()
+    Prune()
+    if Enabled() and ns.char and Channel() then SendStatus(true) end
+  end)
+end

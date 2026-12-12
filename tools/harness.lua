@@ -621,7 +621,15 @@ ns.SkipQuest(gStep, gid)
 for _, r in ipairs(ns.PlanFor(gStep)) do
   if r.quest and r.quest[2] == gid then assert(ns.SubDone(gStep, r), "skipping a quest ticks all its rows") end
 end
-ns.char.plan[gStep.id] = nil; questLog = {}; fire("QUEST_LOG_UPDATE")
+-- The skip covers the quest's rows in other steps too, and unticking a row takes it back.
+local other
+for _, st in ipairs(ns.route) do
+  if st ~= gStep then for _, r in ipairs(ns.PlanFor(st) or {}) do if r.quest and r.quest[2] == gid then other = { st, r } end end end
+end
+if other then assert(ns.SubDone(other[1], other[2]), "a skipped quest's rows in another step count as done") end
+ns.MarkSub(gStep, gRow, false)
+assert(not (ns.char.skipQuest or {})[gid], "unticking a row of a skipped quest takes the skip back")
+ns.char.plan[gStep.id] = nil; ns.char.skipQuest = nil; questLog = {}; fire("QUEST_LOG_UPDATE")
 ns.db.groupTags = false; assert(ns.QuestTag(gid) == nil, "tags can be turned off"); ns.db.groupTags = true
 print("tags: elite, group size, dungeon and skip-quest work")
 

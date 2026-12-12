@@ -32,6 +32,20 @@ uses that name and the `/fg` command.
   while you're passing. Class flair dresses it in your class colors. Compact mode is
   just the next action, with a checkbox. It fades in combat, goes compact in dungeons
   and hides in raids and battlegrounds (all optional).
+- **Quest item button**: when the objective needs an item you carry (seeds to plant, a
+  kit to use), a button for it sits on the NOW card, with its own key binding.
+- **Elite and group quests** are tagged on the tracker; when you're on your own, Skip
+  drops the whole quest from the plan.
+- **Quest log help**: the Quest Log tab lists quests the route won't turn in and grey ones,
+  with Abandon, and the tracker warns when the next stops would overflow your log.
+- **Pace**: quest XP left in the zone, XP per hour and time to your next level.
+- **Dungeon prep**: when a dungeon fits your level, the tracker says which of its quests
+  to pick up first; the Dungeons tab shows each dungeon's quests.
+- **Hearthstone cooldown** on "Hearth to" steps.
+- **Party sync**: party members who use the guide see where each other are on the route and
+  which upcoming quests someone already has; share a quest from the tracker's menu.
+- **Flight times** on the flight map and a countdown while you fly, learned from your own
+  flights and estimated (~) for routes you haven't flown.
 - **Picks up where you are.** It reads your completed quests, quest log and current zone.
   Quests you walked past no longer hold up a zone's checklist. If your quest log shows
   you're further along than the route thinks, the tracker offers to jump there; earlier
@@ -79,6 +93,7 @@ Cloning this repository straight into `AddOns/` works too.
 | `/cguide compact` | Switch the tracker between compact and full |
 | `/cguide welcome` | Show the welcome panel again |
 | `/cguide wp` | Set a waypoint for the current step |
+| `/cguide pace` | Print quest XP left here, XP per hour and time to level |
 | `/cguide sync` | Re-read completed quests |
 | `/cguide reset` | Clear this character's guide progress (manual checkmarks and skips) |
 | `/cguide resetpos` | Reset window positions |
@@ -92,7 +107,7 @@ the tracker (right-click).
 
 Key bindings are under Options > Keybindings > AddOns > Coffey's Leveling Guide: show
 or hide the tracker, open the guide, check off the current objective, next and previous
-step, waypoint, and compact mode.
+step, waypoint, compact mode, and use the quest item.
 
 ## Development
 
@@ -119,7 +134,8 @@ arguments (`${=args}`) if you loop over several characters.
 
 Bundled libraries: LibStub, CallbackHandler-1.0, HereBeDragons-2.0, LibDataBroker-1.1
 and LibDBIcon-1.0, each under its own license. Route, quest and gear data were compiled
-from public WoW Forever guides and databases.
+from public WoW Forever guides and databases. Quest item and quest XP data
+(`Data/questinfo.lua`) come from QuestieDB.
 
 ## Support the project
 

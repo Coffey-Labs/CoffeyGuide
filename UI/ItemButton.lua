@@ -81,6 +81,10 @@ local function Apply()
   -- Same scale as the tracker, so the region's coordinates are the button's own.
   local fs, us = region:GetEffectiveScale(), UIParent:GetEffectiveScale()
   if fs and us and us > 0 then btn:SetScale(fs / us) end
+  -- Draw above the tracker and its NOW card (same strata, higher level), so it isn't tinted
+  -- or covered and clicks reach it rather than starting a tracker drag.
+  if region.GetFrameStrata then btn:SetFrameStrata(region:GetFrameStrata()) end
+  if region.GetFrameLevel then btn:SetFrameLevel((region:GetFrameLevel() or 1) + 10) end
   btn:ClearAllPoints()
   btn:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMLEFT", right + want.x, bottom + want.y)
   if btn.item ~= item then
@@ -97,11 +101,13 @@ end
 -- The tracker's request: show item over the bottom-right corner of region (offset x, y), or hide
 -- the button (item nil). Placement waits a frame for the tracker's layout to settle.
 function ns.QuestItemButton(item, region, x, y)
+  if ns.db and ns.db.itemButton == false then item = nil end
   if not btn then
-    if not item or Locked() then return end
+    -- Normally made at login; a request before then (or in combat) waits for it.
+    want.item, want.region, want.x, want.y = item, region, x or 0, y or 0
+    if not item or Locked() then dirty = item ~= nil; return end
     Create()
   end
-  if ns.db and ns.db.itemButton == false then item = nil end
   -- Always re-place: the NOW card moves when the tracker's layout above it changes.
   want.item, want.region, want.x, want.y = item, region, x or 0, y or 0
   if C_Timer and C_Timer.After then C_Timer.After(0, Apply) else Apply() end
@@ -113,12 +119,16 @@ function ns.QuestItemButtonMoved()
 end
 
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "PLAYER_REGEN_ENABLED", "BAG_UPDATE_DELAYED", "BAG_UPDATE_COOLDOWN",
+for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_REGEN_ENABLED", "BAG_UPDATE_DELAYED", "BAG_UPDATE_COOLDOWN",
                      "UPDATE_BINDINGS" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
 ev:SetScript("OnEvent", function(_, e)
-  if e == "PLAYER_REGEN_ENABLED" then if dirty then Apply() end
+  if e == "PLAYER_LOGIN" then
+    if not btn and not Locked() then Create(); if dirty then Apply() end end
+  elseif e == "PLAYER_REGEN_ENABLED" then
+    if not btn then Create() end
+    if dirty then Apply() end
   elseif e == "BAG_UPDATE_DELAYED" then Charges()
   elseif e == "BAG_UPDATE_COOLDOWN" then Cooldown()
   elseif e == "UPDATE_BINDINGS" then if btn then KeyText() end end

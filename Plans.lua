@@ -155,6 +155,7 @@ function ns.SubDone(step, s)
   local mark = ns.char.plan[step.id]
   if mark and mark[s._i] then return true end
   local q = s.quest
+  if q and q[2] and ns.char.skipQuest and ns.char.skipQuest[q[2]] then return true end
   local id = QuestID(s)
   if s.act == "note" then return true end
   if s.act == "fp" or s.act == "hs" or s.act == "go" then return AutoDone(step, s) end
@@ -179,6 +180,7 @@ function ns.SubDone(step, s)
 end
 
 function ns.MarkSub(step, s, value)
+  if not value and s.quest and s.quest[2] and ns.char.skipQuest then ns.char.skipQuest[s.quest[2]] = nil end
   ns.char.plan[step.id] = ns.char.plan[step.id] or {}
   -- An untick is remembered (false), so arrival doesn't tick the row again.
   ns.char.plan[step.id][s._i] = value and true or false
@@ -186,13 +188,12 @@ function ns.MarkSub(step, s, value)
   ns.Fire("Refresh")
 end
 
--- Skip every row of one quest in a step's plan (accept, objectives and turn-in): an elite or
--- group quest you won't do solo. Each row can be unticked again in the Quest Log tab.
+-- Skip every row of one quest (accept, objectives and turn-in): an elite or group quest you
+-- won't do solo. Unticking any of its rows in the Quest Log tab takes the skip back.
+-- The skip holds for the quest's rows in every step (one accepted here may be turned in later).
 function ns.SkipQuest(step, id)
-  ns.char.plan[step.id] = ns.char.plan[step.id] or {}
-  for _, s in ipairs(ns.PlanFor(step) or {}) do
-    if s.quest and s.quest[2] == id then ns.char.plan[step.id][s._i] = true end
-  end
+  ns.char.skipQuest = ns.char.skipQuest or {}
+  ns.char.skipQuest[id] = true
   ns.Invalidate()
   ns.Fire("Refresh")
 end

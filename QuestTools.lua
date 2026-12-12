@@ -14,24 +14,39 @@ local function Now() return GetTime and GetTime() or 0 end
 -- data is cached; a quest in the log also has a suggested group size. A lookup that comes back
 -- empty is retried after a while, since quest data arrives from the server on demand.
 local TAG_ELITE, TAG_RAID, TAG_DUNGEON = 1, 62, 81
-local tagCache, tagTried = {}, {}
+local tagCache, tagName, tagTried = {}, {}, {}
 
 local function ClientTag(id)
   local c = tagCache[id]
   if c ~= nil then return c or nil end
   if tagTried[id] and Now() - tagTried[id] < 30 then return nil end
-  local tag
+  local tag, name
   if C_QuestLog and C_QuestLog.GetQuestTagInfo then
     local ok, info = pcall(C_QuestLog.GetQuestTagInfo, id)
-    if ok and type(info) == "table" then tag = info.tagID or (info.isElite and TAG_ELITE) or nil end
+    if ok and type(info) == "table" then
+      tag = info.tagID or (info.isElite and TAG_ELITE) or nil
+      name = info.tagName
+    end
     if ok and info ~= nil and not tag then tagCache[id] = false end
   elseif GetQuestTagInfo then
-    local ok, t = pcall(GetQuestTagInfo, id)
-    if ok then tag = t end
+    local ok, t, n = pcall(GetQuestTagInfo, id)
+    if ok then tag, name = t, n end
   end
-  if tag then tagCache[id] = tag else tagTried[id] = Now() end
+  if tag then
+    tagCache[id], tagName[id] = tag, name
+  else
+    tagTried[id] = Now()
+    -- Quest data comes from the server on demand: ask for it (QUEST_DATA_LOAD_RESULT says when).
+    if tagCache[id] == nil and C_QuestLog and C_QuestLog.RequestLoadQuestByID then pcall(C_QuestLog.RequestLoadQuestByID, id) end
+  end
   return tag
 end
+
+local tagEv = CreateFrame("Frame")
+pcall(tagEv.RegisterEvent, tagEv, "QUEST_DATA_LOAD_RESULT")
+tagEv:SetScript("OnEvent", function(_, _, id, ok)
+  if id and ok and tagCache[id] == nil then tagTried[id] = nil; if ns.QueueRefresh then ns.QueueRefresh() end end
+end)
 
 -- "Elite", "Group 3", "Dungeon" or "Raid" (and the group size), or nil for an ordinary quest.
 function ns.QuestTag(id)
@@ -42,7 +57,8 @@ function ns.QuestTag(id)
   if tag == TAG_RAID then return "Raid", size end
   if tag == TAG_DUNGEON then return "Dungeon", size end
   if size then return "Group " .. size, size end
-  if tag == TAG_ELITE then return "Elite", size end
+  -- Tag 1 is "Elite" on classic clients and "Group" on newer ones: use the client's own name.
+  if tag == TAG_ELITE then return (tagName[id] and tagName[id] ~= "" and tagName[id]) or "Elite", size end
 end
 
 -- The tag as colored text to put after a quest name, or "".
@@ -113,11 +129,8 @@ function ns.LogMax()
   return MAX_QUESTLOG_QUESTS or MAX_QUESTS or 20
 end
 
-function ns.LogCount()
-  local n = 0
-  for _ in pairs(ns.logIDs) do n = n + 1 end
-  return n
-end
+-- Quests in the log (every entry, also on clients that report no quest IDs).
+function ns.LogCount() return ns.logCount or 0 end
 
 -- Quests the guide still has a use for: anything in a route step you haven't finished (its
 -- plan rows and its quest list), attunement chains, and quests named by tips.
@@ -136,6 +149,7 @@ local function KeepSet()
     for _, s in ipairs(a.steps or {}) do for _, q in ipairs(s.quests or {}) do add(q) end end
   end
   for _, t in ipairs(ns.tips) do for _, q in ipairs(t.quests or {}) do add(q) end end
+  for id in pairs(ns.char.skipQuest or {}) do keep[id] = nil end
   return keep
 end
 
@@ -220,7 +234,7 @@ function ns.LogPressure(step)
     if not ns.SubDone(step, s) and not (missed and missed[i]) and not (waiting and waiting[i]) then
       seen = seen + 1
       local id = s.quest and s.quest[2]
-      if s.act == "accept" and id and not ns.logIDs[id] then
+      if s.act == "accept" and id and not ns.IsQuestActive(s.quest) then
         count = count + 1; have[id] = true
       elseif s.act == "turnin" and id and (ns.logIDs[id] or have[id]) then
         count = count - 1; have[id] = nil
@@ -275,13 +289,14 @@ local function PaceReset()
   pace.gained, pace.xp, pace.max = 0, xp, max
 end
 
--- XP only goes down at a level-up, so a drop means the rest of the old level plus the new XP.
--- (UnitLevel can lag behind the XP at a level-up, so it isn't used to tell.)
+-- A level-up shows as XP going down or the level's XP total changing: then the gain is the rest
+-- of the old level plus the new XP. (UnitLevel can lag behind the XP at a level-up.)
 local function PaceUpdate()
   if not pace.xp then PaceReset(); return end
   local xp, max = XP()
   local delta
-  if xp < pace.xp then delta = (pace.max - pace.xp) + xp else delta = xp - pace.xp end
+  if xp < pace.xp or (max ~= pace.max and pace.max > 0) then delta = (pace.max - pace.xp) + xp
+  else delta = xp - pace.xp end
   pace.xp, pace.max = xp, max
   if delta and delta > 0 then
     pace.gained = pace.gained + delta
@@ -381,7 +396,11 @@ end
 local paceEv = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_XP_UPDATE" }) do pcall(paceEv.RegisterEvent, paceEv, e) end
 paceEv:SetScript("OnEvent", function(_, e)
-  if e == "PLAYER_LOGIN" then PaceReset() else PaceUpdate() end
+  if e == "PLAYER_LOGIN" then PaceReset()
+  else
+    PaceUpdate()
+    if ns.QueueRefresh and ns.db and ns.db.showPace ~= false then ns.QueueRefresh() end
+  end
 end)
 
 ---------------------------------------------------------------------------
