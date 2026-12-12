@@ -81,13 +81,14 @@ ns.PROFESSIONS["Alchemy"] = {
   },
   recipes = {
     "Dragonfire Potion (NEW, learn 245): 280 Fire dmg cone + burn. Recipe from Merchant's Favor (120 favor). 2 Mountain Silversage, 2 Firebloom, Crystal Vial.",
-    "Elixir of the Phalanx (NEW, 250): +400 HP, +500 armor 30 min - tank elixir. Merchant's Favor (180 favor).",
+    "Elixir of the Phalanx (NEW, 250): +400 HP, +500 armor for 1 hour - tank elixir, 2 Sungrass since Dec 11. Merchant's Favor (180 favor).",
     "Major Spellblasting Potion (NEW, 285): +47 spell dmg 30s; same ladder for mender's/frenzy potions and cleric's elixirs. Merchant's Favor (180 favor).",
     "Superior Discolored Healing Potion (NEW, trainer, yellow 230): 1500-1700 heal, 75% drains back as poison/disease.",
     "Cerulean Dye (NEW, trainer, 2 Frilled Lichen + Empty Vial): used by 131 Ench/Eng/LW/Tailoring recipes - steady seller; Magenta/Viridian Dye likewise.",
     "Transmute Legionite (NEW, 275): Legionite Bar (Heavy Thorium Bar + Fel Crystal) for Forever BS/Eng endgame plans - gold maker.",
     "Camp: Mana Well (skill 20, mana regen at the campfire), Blueprint: Fermenter (140), Blueprint: Alchemy Laboratory (300) - blueprints drop from dungeon bosses.",
     "Raid consumables: Elixir of the Mongoose (280), Greater Arcane Elixir (285), Flask of the Titans / Supreme Power (300) - recipe items.",
+    "Dec 11: 30-minute stat elixirs now last 1 hour; flasks need 20 herbs + 6 (was 30 + 10), and many raid elixirs and potions need fewer herbs.",
   },
   source = "https://wowhandbook.com/professions/alchemy/",
 }

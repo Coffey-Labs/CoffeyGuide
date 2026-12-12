@@ -1,6 +1,6 @@
 -- Coffey's Leveling Guide tracker: the always-on panel answering "what do I do now?".
 -- Standard layout: the zone header with its progress in words, a NOW card (the objective to do,
--- with Done and Show on map), THEN (the next two), one heads-up at a time, and where you go after
+-- with Done and Show on map), THEN (the next two), one heads-up at a time, and the next step after
 -- this zone. Compact layout: just the NOW line. Zone actions live in the ⋯ menu. The panel
 -- grows downward from its top edge, so its header stays put while the content changes.
 local ADDON, ns = ...
@@ -350,13 +350,16 @@ local function Create()
 
   BuildHeadsUp()
 
-  -- Footer: where you go after this zone, and the step count.
+  -- Footer: the next step after this zone, and the step count. A long step title wraps to a
+  -- second line instead of being cut off.
   frame.sep = Tex(frame, "ARTWORK"); frame.sep:SetHeight(1); frame.sep:SetVertexColor(1, 1, 1, 0.08)
   frame.after = CreateFrame("Button", nil, frame)
   frame.after:SetSize(W - 110, 16)
   frame.after.text = UI.Text(frame.after, "GameFontHighlightSmall")
-  frame.after.text:SetPoint("LEFT"); frame.after.text:SetWidth(W - 110)
-  if frame.after.text.SetMaxLines then frame.after.text:SetMaxLines(1) end
+  frame.after.text:SetPoint("TOPLEFT"); frame.after.text:SetWidth(W - 110)
+  frame.after.text:SetJustifyH("LEFT")
+  if frame.after.text.SetWordWrap then frame.after.text:SetWordWrap(true) end
+  if frame.after.text.SetMaxLines then frame.after.text:SetMaxLines(2) end
   frame.after:SetScript("OnClick", function(self) if self.back then ns.SetView(nil) end end)
   frame.stepCount = UI.Text(frame, "GameFontDisableSmall")
   frame.stepCount:SetJustifyH("RIGHT")
@@ -539,7 +542,7 @@ local function HeadsUp(step)
   end
 end
 
--- The next required step after the one shown (for "After Westfall: Darkshore").
+-- The next required step after the one shown (for the footer's "Next: Darkshore").
 local function AfterStep(idx)
   for i = idx + 1, #ns.route do
     local st = ns.route[i]
@@ -778,16 +781,18 @@ local function Refresh()
   else
     after.back = nil
     local nxt = AfterStep(idx)
-    after.text:SetText(nxt and ("|cff9a9a9aAfter " .. (step.title or "this") .. ":|r " .. (nxt.title or "?")
+    after.text:SetText(nxt and ("|cff9a9a9aNext:|r " .. (nxt.title or "?")
       .. "  |cff808080· Lv " .. (nxt.min or "?") .. "|r") or "|cff9a9a9aLast step of the route|r")
   end
+  local afterH = math.max(16, math.ceil(after.text:GetStringHeight() or 0))
+  after:SetHeight(afterH)
   after:ClearAllPoints(); after:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
   after:Show()
   local done, total = ns.Progress()
   frame.stepCount:SetText(("Step %d of %d"):format(math.min(done + 1, math.max(total, 1)), total))
   frame.stepCount:ClearAllPoints(); frame.stepCount:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -12, -y)
   frame.stepCount:Show()
-  y = y + 18
+  y = y + afterH + 2
 
   frame:SetHeight(y + 6)
 end
