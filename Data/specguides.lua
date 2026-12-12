@@ -420,6 +420,7 @@ ns.SPECGUIDES.PRIEST["Discipline"] = {
     "Meditation keeps 50% mana regen while casting",
     "Fade sheds twice the threat; Renew from several Priests now stacks",
     "Mouseover healing is built in: Options > Combat",
+    "Dec 11: Power Word: Shield ranks 1-9 absorb 7-30% more (rank 10 unchanged)",
   },
   source = "https://www.warcrafttavern.com/forever/guides/discipline-priest/",
   -- also: https://www.icy-veins.com/wow-forever/discipline-priest-healer-pve-rotation-cooldowns-abilities
@@ -479,6 +480,7 @@ ns.SPECGUIDES.PRIEST["Shadow Magic"] = {
     "Devouring Contagion can spread Devouring Plague",
     "Undead: Dark Sacrifice turns health into mana",
     "Dec 7: Shadow Weaving 3% Shadow damage per stack (was 2%); Improved Mind Flay +18/25% per tick (was 10/20%)",
+    "Dec 11: low-rank Power Word: Shield absorbs up to 30% more (ranks 1-6 +30%, 7-9 +7-20%): shield every pull while leveling",
   },
   source = "https://www.warcrafttavern.com/forever/guides/shadow-priest/",
   -- also: https://www.icy-veins.com/wow-forever/shadow-priest-ranged-dps-pve-rotation-cooldowns-abilities , https://wowhandbook.com/classes/priest/leveling/
@@ -610,6 +612,7 @@ ns.SPECGUIDES.MAGE["Arcane"] = {
     "Arcane Power raises mana cost by 30%: use it with care",
     "Polymorph extra mobs, Remove Lesser Curse dangerous curses",
     "Leveling: Arcane to 39 (wand + free Missiles), then respec Frost at 40",
+    "Dec 11: Mana Shield ranks 1-4 absorb 20% more, Fire/Frost Ward ranks 1-3 30% more",
   },
   source = "https://www.warcrafttavern.com/forever/guides/arcane-mage/",
   -- also: https://www.icy-veins.com/wow-forever/arcane-mage-ranged-dps-pve-rotation-cooldowns-abilities
@@ -669,6 +672,7 @@ ns.SPECGUIDES.MAGE["Frost"] = {
     "Cone of Cold slows less in Forever: kite big packs carefully",
     "Ice Block clears DoTs, diseases and bleeds",
     "Drink while waiting for respawns, not between every pull",
+    "Dec 11: Ice Barrier ranks 1-2 absorb 20% more, rank 3 10% more (rank 4 unchanged)",
   },
   source = "https://www.icy-veins.com/wow-forever/frost-mage-ranged-dps-pve-rotation-cooldowns-abilities",
   -- also: https://www.warcrafttavern.com/forever/guides/frost-mage/ , https://wowhandbook.com/classes/mage/leveling/
@@ -706,6 +710,7 @@ ns.SPECGUIDES.WARLOCK["Affliction"] = {
     "Pets: Voidwalker 10-19, Succubus/Incubus from 20, Felhunter vs casters",
     "Keep a Limited Invulnerability Potion for Hellfire pulls",
     "Dec 8: demons have 25% more health and Health Funnel heals 25% more; demon melee is 20% lower (bug fix)",
+    "Dec 11: Drain Life ranks 1-4 drain 20% more, rank 5 9% more (rank 6 unchanged): drain tanking is easier while leveling",
   },
   source = "https://www.warcrafttavern.com/forever/guides/affliction-warlock/",
   -- also: https://www.icy-veins.com/wow-forever/affliction-warlock-ranged-dps-pve-rotation-cooldowns-abilities , https://wowhandbook.com/classes/warlock/leveling/

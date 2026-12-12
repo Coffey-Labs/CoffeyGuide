@@ -45,7 +45,7 @@ ns.AddQuestPlan("a_searing", {
   { act = "kill",   quest = { "Caught!", 4449 }, text = "Kill 8 Dark Iron Geologists at the Grimesilt Dig Site and have 15 Silk Cloth", wp = { 1427, 63.9, 60.4, "Grimesilt Dig Site" } },
   { act = "turnin", quest = { "Caught!", 4449 }, npc = "Wooden Outhouse", wp = { 1427, 65.6, 62.2, "Wooden Outhouse" } },
   { act = "accept", quest = { "Suntara Stones", 3367 }, npc = "Dorius Stonetender", wp = { 1427, 63.9, 61.0, "Dorius Stonetender" } },
-  { act = "turnin", quest = { "Suntara Stones", 3367 }, text = "Escort Dorius north along the road; read the Singed Letter he drops", wp = { 1427, 74.5, 19.3, "Singed Letter" } },
+  { act = "turnin", quest = { "Suntara Stones", 3367 }, text = "Escort Dorius north along the road; read the Singed Letter he drops. Done the escort before? The letter is already there (Dec 10). Don't delete the letter: that abandons the quest", wp = { 1427, 74.5, 19.3, "Singed Letter" } },
   { act = "accept", quest = { "Suntara Stones", 3368 }, npc = "Singed Letter", wp = { 1427, 74.5, 19.3, "Singed Letter" } },
   { act = "go",     text = "Fly to Ironforge" },
   { act = "turnin", quest = { "Suntara Stones", 3368 }, npc = "Curator Thorius", wp = { 1455, 71.5, 15.7, "Curator Thorius" } },
