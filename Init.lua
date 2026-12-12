@@ -96,6 +96,7 @@ BINDING_NAME_COFFEYGUIDE_NEXT = "View the next step"
 BINDING_NAME_COFFEYGUIDE_PREV = "View the previous step"
 BINDING_NAME_COFFEYGUIDE_WAYPOINT = "Set waypoints for the current objective"
 BINDING_NAME_COFFEYGUIDE_COMPACT = "Switch the tracker between compact and full"
+_G["BINDING_NAME_CLICK CoffeyGuideItemButton:LeftButton"] = "Use the quest item"
 
 local PREFIX = "|cffffd100Coffey's Guide:|r "
 function ns.Print(msg) DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. tostring(msg)) end

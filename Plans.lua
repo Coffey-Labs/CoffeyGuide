@@ -186,6 +186,17 @@ function ns.MarkSub(step, s, value)
   ns.Fire("Refresh")
 end
 
+-- Skip every row of one quest in a step's plan (accept, objectives and turn-in): an elite or
+-- group quest you won't do solo. Each row can be unticked again in the Quest Log tab.
+function ns.SkipQuest(step, id)
+  ns.char.plan[step.id] = ns.char.plan[step.id] or {}
+  for _, s in ipairs(ns.PlanFor(step) or {}) do
+    if s.quest and s.quest[2] == id then ns.char.plan[step.id][s._i] = true end
+  end
+  ns.Invalidate()
+  ns.Fire("Refresh")
+end
+
 -- A row that can't be done yet returns a short reason: its quest needs a higher level (lvl),
 -- or a quest that has to be turned in first (after = { questID, ... }). The data takes both
 -- from QuestieDB. The tracker moves on to the next row and comes back when it opens up.

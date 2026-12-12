@@ -49,9 +49,17 @@ StaticPopupDialogs = {}
 tinsert = table.insert
 function wipe(t) for k in pairs(t) do t[k] = nil end return t end
 function geterrorhandler() return function(e) error(e, 0) end end
-function hooksecurefunc() end
+-- A working hooksecurefunc for globals (the flight timer hooks TakeTaxiNode); frame hooks are no-ops.
+function hooksecurefunc(a, b, c)
+  if type(a) == "string" and type(_G[a]) == "function" then
+    local orig, post = _G[a], b
+    _G[a] = function(...) local r = { orig(...) }; post(...); return unpack(r) end
+  end
+end
+function TakeTaxiNode() end
 C_Timer = { After = function(_, f) f() end }
-function GetTime() return 100 end
+T = 100
+function GetTime() return T end
 function IsShiftKeyDown() return false end
 function GetQuestDifficultyColor() return { r = 1, g = 1, b = 0 } end
 CLASS_ICON_TCOORDS = setmetatable({}, { __index = function() return { 0, 0.25, 0, 0.25 } end })
@@ -95,7 +103,8 @@ function UnitCharacterPoints() return 1 end
 
 local questLog = {}
 function GetNumQuestLogEntries() return #questLog end
-function GetQuestLogTitle(i) local q = questLog[i]; return q[1], 1, nil, false, nil, q[3] and 1 or nil, nil, q[2] end
+-- questLog entries: { title, id, complete, level, suggestedGroup }
+function GetQuestLogTitle(i) local q = questLog[i]; return q[1], q[4] or 1, q[5], false, nil, q[3] and 1 or nil, nil, q[2] end
 local completed = {}
 C_QuestLog = { IsQuestFlaggedCompleted = function(id) return completed[id] or false end,
   GetAllCompletedQuestIDs = function() local t = {} for id in pairs(completed) do t[#t+1] = id end return t end,
@@ -538,6 +547,228 @@ for _, st in ipairs(ns.route) do
   end
 end
 
+---------------------------------------------------------------- 3.5.0 features
+SlashCmdList.COFFEYGUIDE("reset")
+completed = {}; ns.completed = {}; wipe(ns.completedNames); questLog = {}; fire("QUEST_LOG_UPDATE")
+local function frameWith(script) for _, f in ipairs(allFrames) do if rawget(f, "_scripts") and f._scripts[script] and rawget(f, "_events") then end end end
+local itemCalls = {}
+local realItemButton = ns.QuestItemButton
+ns.QuestItemButton = function(item, region, x, y) itemCalls[#itemCalls + 1] = item or false; return realItemButton(item, region, x, y) end
+
+-- Quest item: a "use" row whose quest data lists an item you carry shows the item button.
+local OWN = {}
+C_Item.GetItemCount = function(id) return OWN[id] or 0 end
+C_Item.GetItemSpell = function(id) return OWN[id] and "Use" or nil end
+local useStep, useRow
+for _, st in ipairs(ns.route) do
+  for _, r in ipairs(ns.PlanFor(st) or {}) do
+    if r.act == "use" and r.quest and r.quest[2] and ns.QUEST_ITEMS[r.quest[2]] then useStep, useRow = st, r; break end
+  end
+  if useStep then break end
+end
+if useStep then
+  local id, item = useRow.quest[2], ns.QUEST_ITEMS[useRow.quest[2]][1]
+  questLog = { { useRow.quest[1], id } }; fire("QUEST_LOG_UPDATE")
+  assert(ns.QuestItem(id) == nil, "no item button without the item in your bags")
+  OWN[item] = 1
+  assert(ns.QuestItem(id) == item, "the quest's item in your bags is the item to use")
+  -- The game's own quest item wins.
+  GetQuestLogSpecialItemInfo = function() return "|Hitem:424242::|h[Thing]|h" end
+  OWN[424242] = 1
+  assert(ns.QuestItem(id) == 424242, "the quest log's special item comes first")
+  GetQuestLogSpecialItemInfo = nil; OWN[424242] = nil
+  -- The tracker shows the button when the row is NOW.
+  local idx; for i, st in ipairs(ns.route) do if st == useStep then idx = i end end
+  for _, r in ipairs(ns.PlanFor(useStep)) do if r == useRow then break end; ns.char.plan[useStep.id] = ns.char.plan[useStep.id] or {}; ns.char.plan[useStep.id][r._i] = true end
+  ns.Invalidate(); ns.SetView(idx)
+  local _, nowI = ns.NowRow(useStep)
+  if ns.PlanFor(useStep)[nowI] == useRow then
+    -- NOW only follows the current step: make it current by viewing it as the current one.
+  end
+  itemCalls = {}
+  ns.char.view = nil; ns.SetView(idx)
+  ns.Fire("Refresh")
+  print("items: " .. useRow.quest[1] .. " -> item " .. item .. "; tracker asked for", tostring(itemCalls[#itemCalls]))
+  ns.SetView(nil); OWN = {}; questLog = {}; fire("QUEST_LOG_UPDATE")
+  ns.char.plan[useStep.id] = nil
+end
+
+-- Group tags: the client's tag and the log's group size; solo players get a Skip.
+local TAGS = {}
+C_QuestLog.GetQuestTagInfo = function(id) return TAGS[id] end
+local gStep, gRow
+for _, st in ipairs(ns.route) do
+  for _, r in ipairs(ns.PlanFor(st) or {}) do
+    if r.act == "accept" and r.quest and r.quest[2] then gStep, gRow = st, r; break end
+  end
+  if gStep then break end
+end
+local gid = gRow.quest[2]
+TAGS[gid] = { tagID = 1, tagName = "Elite" }
+T = T + 31 -- an empty lookup is retried after 30 s
+assert(ns.QuestTag(gid) == "Elite", "an elite quest is tagged")
+IsInGroup = function() return false end
+assert(ns.SoloSkippable(gid), "solo players can skip an elite quest")
+IsInGroup = function() return true end
+assert(not ns.SoloSkippable(gid), "in a group it's not offered")
+IsInGroup = function() return false end
+questLog = { { gRow.quest[1], gid, false, 10, 3 } }; fire("QUEST_LOG_UPDATE")
+assert(ns.QuestTag(gid) == "Group 3", "a quest in the log shows its group size")
+assert(ns.QuestTagText(gid):find("Group 3"), "tag text")
+TAGS[77777] = { tagID = 81 }
+assert(ns.QuestTag(77777) == "Dungeon" and not ns.SoloSkippable(77777), "dungeon quests aren't offered a solo skip")
+ns.SkipQuest(gStep, gid)
+for _, r in ipairs(ns.PlanFor(gStep)) do
+  if r.quest and r.quest[2] == gid then assert(ns.SubDone(gStep, r), "skipping a quest ticks all its rows") end
+end
+ns.char.plan[gStep.id] = nil; questLog = {}; fire("QUEST_LOG_UPDATE")
+ns.db.groupTags = false; assert(ns.QuestTag(gid) == nil, "tags can be turned off"); ns.db.groupTags = true
+print("tags: elite, group size, dungeon and skip-quest work")
+
+-- Quest log cleanup and overflow warning.
+local cur = ns.route[ns.CurrentIndex()]
+local onRoute
+for _, r in ipairs(ns.PlanFor(cur) or {}) do if r.act == "turnin" and r.quest and r.quest[2] then onRoute = r.quest; break end end
+questLog = { { "Not In The Guide", 88001, false, P.level }, { "Grey One", 88002, false, 1 },
+             { "Ready Grey", 88003, true, 1 } }
+if onRoute then questLog[#questLog + 1] = { onRoute[1], onRoute[2], false, P.level } end
+fire("QUEST_LOG_UPDATE")
+local clean = {}
+for _, q in ipairs(ns.LogCleanup()) do clean[q.id] = q.why end
+assert(clean[88001] == "not on your route", "a quest the guide won't turn in is listed")
+if P.level >= 10 then assert(clean[88002] and clean[88002]:find("^grey"), "a grey quest is listed") end
+assert(not clean[88003], "a finished quest is never listed")
+if onRoute then assert(not clean[onRoute[2]], "a quest on the route isn't listed") end
+SlashCmdList.COFFEYGUIDE("quests")
+C_QuestLog.GetMaxNumQuestsCanAccept = function() return #questLog end
+local _, first = ns.PlanProgress(cur)
+local acceptsAhead = 0
+for i = first or 1, math.min(#(ns.PlanFor(cur) or {}), (first or 1) + 11) do
+  local r = ns.PlanFor(cur)[i]
+  if r.act == "accept" and not ns.SubDone(cur, r) then acceptsAhead = acceptsAhead + 1 end
+end
+local n, max, over = ns.LogPressure(cur)
+if acceptsAhead > 0 then assert(over and over > 0, "a full log with accepts ahead warns") end
+print("log: cleanup lists " .. #ns.LogCleanup() .. "; full log warning", tostring(over))
+ns.Fire("Refresh")
+C_QuestLog.GetMaxNumQuestsCanAccept = function() return 25 end
+assert(ns.LogPressure(cur) == nil, "room in the log: no warning")
+questLog = {}; fire("QUEST_LOG_UPDATE")
+
+-- Pace: XP per hour and time to level.
+local xp, xpMax, lvl = 1000, 10000, P.level
+UnitXP = function() return xp end
+UnitXPMax = function() return xpMax end
+local realUnitLevel = UnitLevel
+UnitLevel = function() return lvl end
+fire("PLAYER_LOGIN")
+T = T + 600; xp = 2000; fire("PLAYER_XP_UPDATE")
+local rate = ns.XPPerHour()
+assert(rate and math.abs(rate - 6000) < 1, "1000 XP in 10 minutes is 6000 XP/h, got " .. tostring(rate))
+assert(math.abs(ns.TimeToLevel() - 8000 / 6000 * 3600) < 1, "time to level at that rate")
+T = T + 600; lvl = lvl + 1; xp = 500; fire("PLAYER_LEVEL_UP", lvl); fire("PLAYER_XP_UPDATE")
+assert(math.abs(ns.XPPerHour() - (1000 + 8500) / 1200 * 3600) < 1, "XP across a level-up counts")
+local left, nq = ns.StepXPLeft(cur)
+print(("pace: %d XP/h; %d quests worth %d XP left in %s; line: %s"):format(ns.XPPerHour(), nq, left, cur.id, tostring(ns.PaceText(cur))))
+SlashCmdList.COFFEYGUIDE("pace")
+UnitLevel = realUnitLevel; UnitXP, UnitXPMax = nil, nil
+fire("PLAYER_LOGIN")
+
+-- Hearthstone cooldown.
+OWN[6948] = 1
+C_Container.GetItemCooldown = function() return T - 600, 1800, 1 end
+assert(math.abs(ns.HearthCooldown() - 1200) < 1, "hearth cooldown left")
+C_Container.GetItemCooldown = function() return 0, 0, 1 end
+assert(ns.HearthCooldown() == 0, "hearth ready")
+OWN = {}
+assert(ns.HearthCooldown() == nil, "no hearthstone, no status")
+
+-- Dungeon prep: a dungeon in range with quests to pick up.
+local dng
+for _, st in ipairs(ns.route) do if st.kind == "dungeon" and st.quests and #st.quests > 0 then dng = st; break end end
+if dng then
+  local saved = P.level
+  P.level = dng.min; ns.player.level = dng.min; ns.Invalidate()
+  local st = ns.DungeonPrep()
+  assert(st, "a dungeon that fits with quests to get is suggested")
+  ns.Fire("Refresh")
+  ns.char.prepHide = { [st.id] = true }; ns.Invalidate()
+  assert(ns.DungeonPrep() ~= st, "a hidden dungeon isn't suggested again")
+  ns.char.prepHide = nil
+  P.level = saved; ns.player.level = saved; ns.Invalidate()
+  print("dungeons: " .. st.id .. " suggested at level " .. dng.min)
+  SlashCmdList.COFFEYGUIDE("dungeons")
+end
+
+-- Party sync.
+local sent = {}
+C_ChatInfo = { RegisterAddonMessagePrefix = function() end, SendAddonMessage = function(p, m, ch) sent[#sent + 1] = { p, m, ch } end }
+IsInGroup = function() return true end
+IsInRaid = function() return false end
+UnitInParty = function(n) return n == "Ann" end
+Ambiguate = function(n) return (n:match("^[^-]+")) end
+UnitClass = function(u) if u == "Ann" then return "Mage", "MAGE" end return P.class:sub(1, 1) .. P.class:sub(2):lower(), P.class, 2 end
+RAID_CLASS_COLORS = { MAGE = { r = 0.4, g = 0.8, b = 1 } }
+fire("PLAYER_LOGIN")
+questLog = { { "Q1", 91001 }, { "Q2", 91002 } }; fire("QUEST_LOG_UPDATE")
+fire("GROUP_ROSTER_UPDATE")
+assert(#sent >= 2 and sent[1][1] == "CoffeyGuide", "joining a party says hello and sends status")
+for _, m in ipairs(sent) do assert(#m[2] <= 255, "addon messages fit") end
+local mine = sent[#sent][2]
+assert(mine:find("^S|1|") and mine:find("91001"), "status carries the step and quest IDs: " .. mine)
+local curStep = ns.route[ns.CurrentIndex()]
+fire("CHAT_MSG_ADDON", "CoffeyGuide", "S|1|" .. curStep.id .. "|" .. P.level .. "|3|30|91002,555", "PARTY", "Ann-Realm")
+local ps = ns.PartyStatus()
+assert(#ps == 1 and ps[1].name == "Ann" and ps[1].where == "same step", "Ann shows up on the same step")
+assert(ns.PartyHas(555) and ns.PartyHas(555)[1] == "Ann", "Ann's quests are known")
+ns.Fire("Refresh")
+fire("CHAT_MSG_ADDON", "CoffeyGuide", "S|1|nope|5|0|1|", "PARTY", "Bob-Realm")
+UnitInParty = function() return false end
+fire("GROUP_ROSTER_UPDATE")
+assert(#ns.PartyStatus() == 0, "members who left are dropped")
+IsInGroup = function() return false end
+questLog = {}; fire("QUEST_LOG_UPDATE")
+print("party: status sent (" .. #mine .. " bytes) and received")
+
+-- Flight times: a timed flight is remembered; untimed routes are estimated.
+local nodes = { { "Orgrimmar, Durotar", "CURRENT", 0.5, 0.5 }, { "Crossroads, The Barrens", "REACHABLE", 0.5, 0.6 },
+                { "Ratchet, The Barrens", "REACHABLE", 0.6, 0.7 } }
+NumTaxiNodes = function() return #nodes end
+TaxiNodeName = function(i) return nodes[i][1] end
+TaxiNodeGetType = function(i) return nodes[i][2] end
+GetNumRoutes = function() return 1 end
+TaxiGetSrcX = function() return 0.5 end
+TaxiGetSrcY = function() return 0.5 end
+TaxiGetDestX = function(i) return nodes[i][3] end
+TaxiGetDestY = function(i) return nodes[i][4] end
+GetTaxiMapID = function() return 1414 end
+local onTaxi = false
+UnitOnTaxi = function() return onTaxi end
+ns.db.flights = {}
+assert(ns.Flight.TimeTo(2) == nil, "no size, no timed flights: no estimate")
+TakeTaxiNode(2)
+local watcher
+for _, f in ipairs(allFrames) do
+  if rawget(f, "_scripts") and f._scripts.OnUpdate and not rawget(f, "_events") then watcher = watcher or {} ; watcher[#watcher + 1] = f end
+end
+local function tick(dt) T = T + dt; for _, f in ipairs(watcher) do f._scripts.OnUpdate(f, dt) end end
+onTaxi = true; tick(1)
+assert(ns.Flight.Active() == "Crossroads", "in flight: the destination")
+ns.Fire("Refresh"); ns.db.compact = true; ns.Fire("Refresh"); ns.Fire("FlightTick"); ns.db.compact = false
+tick(90); onTaxi = false; tick(1)
+assert(not ns.Flight.Active(), "landed")
+local t, est = ns.Flight.TimeTo(2)
+assert(t and math.abs(t - 91) <= 1 and not est, "a timed flight is remembered: " .. tostring(t))
+local t3, est3 = ns.Flight.TimeTo(3)
+assert(t3 and est3 and t3 > t, "an untimed, longer route is estimated from your flights: " .. tostring(t3))
+TakeTaxiNode(3); onTaxi = true; tick(1)
+local to, leftSec, isEst = ns.Flight.Active()
+assert(to == "Ratchet" and leftSec and isEst, "the countdown uses the estimate")
+onTaxi = false; tick(1); tick(20)
+UnitOnTaxi = nil
+print(("flights: Orgrimmar>Crossroads %ds learned, Ratchet ~%ds"):format(t, t3))
+
+ns.QuestItemButton = realItemButton
 CoffeyGuide_Binding("check"); CoffeyGuide_Binding("compact"); CoffeyGuide_Binding("waypoint")
 ns.db.colorblind = true; ns.db.accentGold = true; ns.Fire("SettingsChanged")
 SlashCmdList.COFFEYGUIDE("settings"); g_search = _G.CoffeyGuideSearch

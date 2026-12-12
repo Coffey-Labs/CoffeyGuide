@@ -140,10 +140,31 @@ function render.questlog(list)
     for _, q in ipairs(gr.quests) do total = total + 1; if q.complete then ready = ready + 1 end end
   end
   local questie = QuestieLoader and ns.db.useQuestie
-  Header("Quest Log", ("%d quests, %s%d ready to turn in|r. %s")
-    :format(total, ns.C("good"), ready, questie and "Click a finished quest for an arrow to its turn-in NPC."
+  Header("Quest Log", ("%d of %d quests, %s%d ready to turn in|r. %s")
+    :format(total, ns.LogMax(), ns.C("good"), ready, questie and "Click a finished quest for an arrow to its turn-in NPC."
       or "Install Questie to get arrows to turn-in NPCs."))
   SetSelector(nil)
+  -- Quests worth dropping: the guide won't turn them in, or they're grey.
+  local cleanup = ns.LogCleanup()
+  if #cleanup > 0 then
+    list:Add({ header = true, title = ("Make room: %d quest%s you could drop"):format(#cleanup, #cleanup == 1 and "" or "s") })
+    for _, q in ipairs(cleanup) do
+      local diff = GetQuestDifficultyColor and GetQuestDifficultyColor(q.level or 1) or { r = 1, g = 1, b = 1 }
+      list:Add({ icon = "Interface\\Icons\\INV_Misc_Book_08",
+        title = ("|cff%02x%02x%02x[%d]|r %s"):format(diff.r * 255, diff.g * 255, diff.b * 255, q.level or 0, q.title),
+        sub = "|cffaaaaaa" .. q.why .. "|r",
+        right = ns.C("warn") .. "Abandon...|r", rightWidth = 70,
+        onClick = function() ns.ConfirmAbandon(q.id, q.title) end,
+        onEnter = function(self)
+          GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+          GameTooltip:AddLine(q.title, 1, 0.82, 0)
+          GameTooltip:AddLine(q.why == "not on your route" and "The guide's route doesn't turn this quest in. Keep it if you mean to do it anyway."
+            or "Grey quests give little XP now.", 1, 1, 1, true)
+          GameTooltip:AddLine("Click to abandon it (asks first).", 0.5, 0.5, 0.5)
+          GameTooltip:Show()
+        end })
+    end
+  end
   -- Ready-to-turn-in first, then by zone.
   local readyList = {}
   for _, gr in ipairs(groups) do for _, q in ipairs(gr.quests) do if q.complete then readyList[#readyList + 1] = q end end end
@@ -493,10 +514,26 @@ function render.dungeons(list)
   for _, s in ipairs(ns.route) do
     if s.kind == "dungeon" then
       local inRange = (s.min or 1) <= level and level <= (s.max or 60)
+      local done, have, missing = ns.DungeonQuests(s)
+      local function names(qs, color)
+        local t = {}
+        for _, q in ipairs(qs) do t[#t + 1] = color .. (type(q) == "table" and q[1] or tostring(q)) .. "|r" end
+        return table.concat(t, ", ")
+      end
+      local quests = {}
+      if #done > 0 then quests[#quests + 1] = "done: " .. names(done, ns.C("good")) end
+      if #have > 0 then quests[#quests + 1] = "in your log: " .. names(have, "|cffffffff") end
+      if #missing > 0 and not (s.any and #done > 0) then quests[#quests + 1] = "to pick up: " .. names(missing, ns.C("cur")) end
+      local wp = #missing > 0 and ns.QuestStartWaypoint(missing[1])
       list:Add({ icon = ns.KIND_ICONS.dungeon, title = (s.title or "") .. (inRange and ("  " .. ns.C("good") .. "(your level)|r") or ""),
-        sub = ns.BandText(s) .. "  |cffaaaaaa" .. (s.zone or "") .. "|r\n" .. (s.text or "") .. AttuneLine(s.id),
+        sub = ns.BandText(s) .. "  |cffaaaaaa" .. (s.zone or "") .. "|r\n" .. (s.text or "") .. AttuneLine(s.id)
+          .. (#quests > 0 and ("\n|cff808080Quests|r " .. table.concat(quests, "  |cff808080·|r  ")) or ""),
+        right = wp and (ns.C("cur") .. "click: quest giver|r") or nil, rightWidth = 100,
         dim = level > (s.max or 60) + 3, highlight = inRange,
-        onClick = function() if s.wp then ns.Fire("SetWaypoints", s, true) end end })
+        onClick = function()
+          if wp then ns.Fire("SetWaypoints", { id = s.id .. ":prep", title = missing[1][1], wp = { wp } }, true)
+          elseif s.wp then ns.Fire("SetWaypoints", s, true) end
+        end })
     end
   end
 end
@@ -561,6 +598,9 @@ end
 
 local SECTIONS = {
   { "Tracker", {
+    { "itemButton", "Quest item button on the tracker",
+      "When the objective needs an item you carry, a button to use it sits on the NOW card. Bind a key under Options > Keybindings > AddOns." },
+    { "showPace", "Leveling pace (quest XP left, XP per hour, time to level)" },
     { "combatFade", "Fade the tracker in combat" },
     { "instanceHide", "Compact in dungeons, hidden in raids and battlegrounds" },
     { "mouseoverFade", "Fade the tracker until you mouse over it" },
@@ -574,6 +614,15 @@ local SECTIONS = {
     { "showOptional", "Show optional steps (dungeons, side content)" },
     { "nearbyTurnin", "Put a ready turn-in close by first",
       "When a quest in your log is ready and its turn-in NPC is within 100 yards, the tracker shows it first. The plan order doesn't change." },
+    { "groupTags", "Tag elite and group quests; offer Skip when you're solo" },
+    { "logWarn", "Warn before your quest log overflows" },
+    { "dungeonPrep", "Remind me to pick up dungeon quests first" },
+  } },
+  { "Party and travel", {
+    { "partySync", "Share my route step with party members using the guide",
+      "Party members who use Coffey's Leveling Guide see where each other are on the route and which upcoming quests someone already has." },
+    { "flightTimes", "Flight times on the flight map, and a countdown while flying",
+      "Times are learned from your own flights and shared by your characters; routes you haven't flown are estimated (~)." },
   } },
   { "Waypoints", {
     { "autoWaypoint", "Set waypoints for the current objective automatically" },
@@ -671,7 +720,7 @@ function ns.BuildSettings(parent)
   info:SetPoint("TOPLEFT", 0, -y); info:SetWidth(540)
   info:SetText("Coffey's Leveling Guide by Coffey Labs LLC - " .. ns.WEBSITE ..
     "\nKey bindings: Options > Keybindings > AddOns > Coffey's Leveling Guide." ..
-    "\nCommands: /cguide (toggle tracker), /cguide guide, quests, talents, spec, gear, prof, gold, dungeons, settings, next, prev, check, compact, wp, sync, welcome, reset, resetpos, talentdebug, support." ..
+    "\nCommands: /cguide (toggle tracker), /cguide guide, quests, talents, spec, gear, prof, gold, dungeons, settings, next, prev, check, compact, wp, pace, sync, welcome, reset, resetpos, talentdebug, support." ..
     "\nData: wowhandbook.com, icy-veins.com, warcrafttavern.com, warcraftmaps.com, topbuilds.gg and Blizzard's hotfix notes (Nov 2026). Level bands are approximate.")
   y = y + info:GetStringHeight() + 20
   c:SetHeight(y)

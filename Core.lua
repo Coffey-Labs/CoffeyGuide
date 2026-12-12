@@ -13,12 +13,17 @@ local DEFAULTS = {
   compact = false, fontScale = 1.0, bgAlpha = 0.90, nearbyTurnin = true, classFlair = true,
   combatFade = true, instanceHide = true, mouseoverFade = false,
   suggest = true, quiet = true, colorblind = false, accentGold = false,
+  -- 3.5.0: quest item button, group tags, quest log warnings, pace, dungeon prep, party sync and
+  -- flight times.
+  itemButton = true, groupTags = true, logWarn = true, showPace = true, dungeonPrep = true,
+  partySync = true, flightTimes = true,
 }
 
 ns.player = {}
 ns.route, ns.tips = {}, {}
 ns.activeQuests = {}   -- quest title -> true (in quest log)
 ns.logIDs = {}         -- questID -> title (in quest log)
+ns.logInfo = {}        -- questID -> { index, level, group } (in quest log)
 ns.talents = { byName = {}, tabs = {}, total = 0 }
 ns.profs = {}
 
@@ -308,21 +313,26 @@ end
 
 local function ScanQuestLog()
   ns.Invalidate()
-  wipe(ns.activeQuests); wipe(ns.logIDs)
+  wipe(ns.activeQuests); wipe(ns.logIDs); wipe(ns.logInfo)
   local num = (GetNumQuestLogEntries and GetNumQuestLogEntries())
            or (C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetNumQuestLogEntries()) or 0
   for i = 1, num do
-    local title, isHeader, id
+    local title, isHeader, id, level, group
     if GetQuestLogTitle then
-      local t, _, _, h, _, _, _, qid = GetQuestLogTitle(i)
-      title, isHeader, id = t, h, qid
+      local t, lvl, grp, h, _, _, _, qid = GetQuestLogTitle(i)
+      title, isHeader, id, level, group = t, h, qid, lvl, grp
     elseif C_QuestLog and C_QuestLog.GetInfo then
       local info = C_QuestLog.GetInfo(i)
-      if info then title, isHeader, id = info.title, info.isHeader, info.questID end
+      if info then
+        title, isHeader, id, level, group = info.title, info.isHeader, info.questID, info.level, info.suggestedGroup
+      end
     end
     if title and not isHeader then
       ns.activeQuests[title] = true
-      if id then ns.logIDs[id] = title end
+      if id then
+        ns.logIDs[id] = title
+        ns.logInfo[id] = { index = i, level = tonumber(level), group = tonumber(group) }
+      end
     end
   end
   ns.Fire("QuestLogChanged")
@@ -839,11 +849,18 @@ SlashCmdList.COFFEYGUIDE = function(msg)
   elseif msg == "welcome" then ns.Fire("ShowWelcome", true)
   elseif msg == "compact" then ns.Fire("ToggleCompact")
   elseif msg == "check" then ns.CheckCurrent()
+  elseif msg == "pace" then
+    local step = ns.route[ns.CurrentIndex()]
+    local left, n = ns.StepXPLeft(step)
+    local rate, eta = ns.XPPerHour(), ns.TimeToLevel()
+    Print(("%s: %d quests worth %s XP left here."):format(step and step.title or "?", n, ns.Thousands(left)))
+    Print(rate and ("%s XP per hour over the last half hour; level %d in about %s."):format(ns.Thousands(rate),
+      (ns.player.level or 1) + 1, eta and ns.FormatDuration(eta) or "?") or "Not enough XP this session yet to work out a pace.")
   elseif msg == "support" or msg == "donate" then
     Print("Coffey's Leveling Guide is free. To support Coffey Labs: " .. ns.SUPPORT); ns.ShowLink(ns.SUPPORT)
   else
     Print("/cguide - show/hide tracker   /cguide guide | talents | spec | gear | prof | quests | gold | dungeons | settings")
-    Print("/cguide next | prev | check | compact   /cguide wp - waypoints for this step   /cguide sync   /cguide welcome")
+    Print("/cguide next | prev | check | compact   /cguide wp - waypoints for this step   /cguide pace   /cguide sync   /cguide welcome")
     Print("/cguide reset   /cguide resetpos   /cguide talentdebug   /cguide support")
   end
 end
