@@ -59,16 +59,42 @@ end
 -- who and the note. Other rows: the text up to the first semicolon, then the rest.
 local function Split(s)
   local name = s.quest and s.quest[1]
+  local tag = s.quest and s.act ~= "turnin" and ns.QuestTagText(s.quest[2]) or ""
   if (s.act == "accept" or s.act == "turnin") and name then
-    local head = (s.act == "accept" and "Accept " or "Turn in ") .. Gold(name)
+    local head = (s.act == "accept" and "Accept " or "Turn in ") .. Gold(name) .. tag
     local who = s.npc and ((s.act == "accept" and "From " or "At ") .. s.npc) or nil
     local note = s.text and s.text ~= "" and s.text or nil
     return head, (who and note) and (who .. ". " .. note) or who or note
   end
   local text = Plain(ns.SubText(s))
   local a, b = text:match("^(.-);%s*(.+)$")
-  if a and #a > 0 then return a, b:sub(1, 1):upper() .. b:sub(2) end
-  return text, nil
+  if a and #a > 0 then return a .. tag, b:sub(1, 1):upper() .. b:sub(2) end
+  return text .. tag, nil
+end
+
+-- "Ann has it" for a quest party members have in their log.
+local function PartyNote(id)
+  local names = ns.PartyHas and ns.PartyHas(id)
+  if not names then return nil end
+  return table.concat(names, ", ") .. (#names == 1 and " has" or " have") .. " it"
+end
+
+-- Status of the hearthstone for a "Hearth to ..." row.
+local hearthShown = false -- a cooldown is on the NOW card: refresh now and then so it counts down
+local function HearthNote(s)
+  if not (s.act == "hs" and (s.text or ""):lower():find("^hearth to")) then return nil end
+  local cd = ns.HearthCooldown and ns.HearthCooldown()
+  hearthShown = cd ~= nil and cd > 0
+  if not cd then return nil end
+  if cd <= 0 then return ns.C("good") .. "Hearthstone ready|r" end
+  return ns.C("warn") .. "Hearthstone ready in " .. ns.FormatDuration(cd) .. ": fly or ride instead?|r"
+end
+
+local function FlightLabel()
+  local to, left, estimate = ns.Flight and ns.Flight.Active()
+  if not to then return nil end
+  return ns.C("cur") .. "FLYING|r  |cffaaaaaa" .. to:upper() .. "|r"
+    .. (left and ("   " .. ns.C("good") .. (estimate and "~" or "") .. ns.FormatClock(left) .. " LEFT|r") or "")
 end
 
 ---------------------------------------------------------------------------
@@ -165,6 +191,13 @@ local function OpenMenu(rebuild)
   elseif plan and now then
     head("This objective")
     item("Skip it", function() ns.MarkSub(step, plan[now], true) end)
+    local id = plan[now].quest and plan[now].quest[2]
+    if id and plan[now].act ~= "turnin" then
+      item("Skip the whole quest", function() ns.SkipQuest(step, id) end)
+    end
+    if id and ns.logIDs[id] and IsInGroup and IsInGroup() then
+      item("Share it with the party", function() ns.ShareQuest(id) end)
+    end
   end
   head(step.title or "This step")
   if ns.char.done[step.id] or ns.char.skip[step.id] then
@@ -245,7 +278,11 @@ local function BuildHeadsUp()
   if h.text.SetMaxLines then h.text:SetMaxLines(2) end
   h.btn = UI.Button(h, "", 62, function() if h.onClick then h.onClick() end end)
   h.btn:SetHeight(20); h.btn:SetPoint("RIGHT", 0, 0)
-  h:SetScript("OnClick", function() if h.onClick then h.onClick() end end)
+  h:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  h:SetScript("OnClick", function(_, button)
+    if button == "RightButton" then if h.onRightClick then h.onRightClick() end
+    elseif h.onClick then h.onClick() end
+  end)
   h:SetScript("OnEnter", function(self)
     if not (self.tipTitle and GameTooltip) then return end
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
@@ -289,7 +326,9 @@ local function BuildNow()
   UI.Tooltip(now.map, "Show on map", "Waypoint, map pin and arrow for this objective.")
   now.later = UI.Button(now, "Later", 56, function() ns.SnoozeNearby() end)
   UI.Tooltip(now.later, "Later", "Back to the plan. It comes back when you return here, or when the plan reaches it.")
-  for _, b in ipairs({ now.done, now.map, now.later }) do b:SetHeight(20) end
+  now.skip = UI.Button(now, "Skip", 50, function() if now.onSkip then now.onSkip() end end)
+  UI.Tooltip(now.skip, "Skip this quest", "An elite or group quest, and you're on your own. Skips all of its rows; undo with the checkboxes in the Quest Log tab.")
+  for _, b in ipairs({ now.done, now.map, now.later, now.skip }) do b:SetHeight(20) end
   frame.now = now
 end
 
@@ -299,7 +338,10 @@ local function Create()
   frame:SetClampedToScreen(true)
   frame:SetMovable(true); frame:EnableMouse(true); frame:RegisterForDrag("LeftButton")
   frame:SetScript("OnDragStart", function(self) if not ns.db.lock then self:StartMoving() end end)
-  frame:SetScript("OnDragStop", SavePos)
+  frame:SetScript("OnDragStop", function(self) SavePos(self); if ns.QuestItemButtonMoved then ns.QuestItemButtonMoved() end end)
+  frame:HookScript("OnHide", function() if ns.QuestItemButton then ns.QuestItemButton(nil) end end)
+  -- Shown again (also after Alt-Z hides the whole UI): lay out again, which brings the item button back.
+  frame:HookScript("OnShow", function() if ns.QueueRefresh then ns.QueueRefresh() end end)
   frame:SetScale(ns.db.scale or 1)
   UI.Style(frame, ns.db.bgAlpha)
   ApplyPos()
@@ -315,6 +357,13 @@ local function Create()
   if frame.title.SetMaxLines then frame.title:SetMaxLines(1) end
   frame.band = UI.Text(frame, "GameFontHighlightSmall")
   frame.band:SetWidth(W - 100)
+  -- Leveling pace and party members, each a small line under the band when there's something to say.
+  frame.pace = UI.Text(frame, "GameFontDisableSmall")
+  frame.pace:SetWidth(W - 24)
+  if frame.pace.SetMaxLines then frame.pace:SetMaxLines(2) end
+  frame.partyLine = UI.Text(frame, "GameFontHighlightSmall")
+  frame.partyLine:SetWidth(W - 24)
+  if frame.partyLine.SetMaxLines then frame.partyLine:SetMaxLines(2) end
 
   local close = UI.CloseButton(frame, function() frame:Hide(); ns.char.hidden = true end)
   UI.Tooltip(close, "Hide tracker", "Bring it back with /cguide, the minimap button or a key binding.")
@@ -423,12 +472,26 @@ end
 -- Refresh
 ---------------------------------------------------------------------------
 local ALL_BODY
+local PartyText
 local function HideAll()
-  ALL_BODY = ALL_BODY or { frame.crest, frame.ring, frame.title, frame.band, frame.bar, frame.rule, frame.banner,
-    frame.now, frame.thenLabel, frame.heads, frame.sep, frame.after, frame.stepCount, frame.action }
+  ALL_BODY = ALL_BODY or { frame.crest, frame.ring, frame.title, frame.band, frame.pace, frame.partyLine, frame.bar,
+    frame.rule, frame.banner, frame.now, frame.thenLabel, frame.heads, frame.sep, frame.after, frame.stepCount, frame.action }
   for _, w in ipairs(ALL_BODY) do w:Hide() end
   for _, t in ipairs(frame.corners) do t:Hide() end
   for _, r in ipairs(frame.trows) do r:Hide() end
+end
+
+-- "Party: Ann (same step) · Bob (2 steps behind)", class colored; nil when nobody shares.
+PartyText = function()
+  local list = ns.PartyStatus and ns.PartyStatus() or {}
+  if #list == 0 then return nil end
+  local parts = {}
+  for _, m in ipairs(list) do
+    local cc = m.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[m.class]
+    local name = cc and ("|cff%02x%02x%02x%s|r"):format(cc.r * 255, cc.g * 255, cc.b * 255, m.name) or m.name
+    parts[#parts + 1] = name .. " |cff9a9a9a(" .. m.where .. ")|r"
+  end
+  return "|cff808080Party:|r " .. table.concat(parts, "  |cff808080·|r  ")
 end
 
 local function Crest(size, x, y)
@@ -449,16 +512,24 @@ local function NowContent(step, idx, cur)
   if plan and now then
     local s = plan[now]
     local head, sub = Split(s)
+    local id = s.quest and s.quest[2]
     local c = {
       s = s, i = now, plan = plan, near = near, head = head, sub = sub,
       icon = ns.ACT_ICONS[s.act] or ns.ACT_ICONS.note, count = ns.SubProgress(s),
       onDone = function() ns.MarkSub(step, s, true) end,
+      item = id and s.act ~= "accept" and s.act ~= "turnin" and ns.QuestItem(id) or nil,
     }
+    if id and s.act ~= "turnin" and not near and ns.SoloSkippable(id) then
+      c.skip = function() ns.SkipQuest(step, id) end
+    end
+    local extra = HearthNote(s) or (s.act == "accept" and PartyNote(id) and (ns.C("info") .. PartyNote(id) .. ": ask them to share it|r"))
+    if extra then c.sub = (c.sub and (c.sub .. "\n") or "") .. extra end
     if near then
       c.label = ns.C("cur") .. "NOW|r   " .. ns.C("good") .. ("READY · %d YD|r"):format(near.dist)
         .. (near.more > 0 and ("  |cff808080+" .. near.more .. " more here|r") or "")
       c.sub = (s.npc and (s.npc .. ". ") or "") .. "You're passing by, so hand it in now instead of coming back."
     end
+    c.label = FlightLabel() or c.label
     return c
   end
   -- No plan to follow (class quests, dungeons, mounts) or a finished one: NOW is the step's next
@@ -482,13 +553,16 @@ local function NowContent(step, idx, cur)
   local q = c.quests[1]
   if q and not state then
     local name = type(q) == "table" and q[1] or q
-    c.head = (ns.IsQuestActive(q) and "Finish " or "Get ") .. Gold(name)
+    local id = type(q) == "table" and q[2] or nil
+    c.head = (ns.IsQuestActive(q) and "Finish " or "Get ") .. Gold(name) .. ns.QuestTagText(id)
+    c.item = id and ns.QuestItem(id) or nil
     table.remove(c.quests, 1)
   elseif plan and #plan > 0 or state == "done" then
     c.head, c.sub, c.quests = "All done here", nil, {}
   else
     c.head = step.title or step.zone or "?"
   end
+  c.label = FlightLabel()
   return c
 end
 
@@ -508,10 +582,19 @@ local function ThenRows(step, c, max)
   return out
 end
 
--- The heads-up below THEN: unspent or missing talent, then a class quest or mount left open,
--- then an attunement step that fits here. Only the first that applies.
+-- The heads-up below THEN: a quest log about to overflow, an unspent or missing talent, a class
+-- quest or mount left open, a dungeon to get quests for, then an attunement step that fits here.
+-- Only the first that applies.
 local function HeadsUp(step)
   local p = ns.player
+  local n, max, over = ns.LogPressure(step)
+  if over then
+    return { icon = "Interface\\Icons\\INV_Misc_Book_08",
+      text = ns.C("warn") .. ("Quest log %d/%d:|r the next stops pick up %d more than fit"):format(n, max, over),
+      button = "Clean up", onClick = function() ns.Fire("OpenGuide", "questlog") end,
+      tipTitle = "Make room in your quest log",
+      tipLines = { "The Quest Log tab lists quests the guide won't turn in and grey ones, with an Abandon button." } }
+  end
   local L, plan, info, behind = ns.PendingTalent()
   local unspent = ns.UnspentTalentPoints()
   if plan and (unspent > 0 or behind) then
@@ -529,6 +612,21 @@ local function HeadsUp(step)
       text = ns.C("warn") .. "Still open:|r " .. (st.title or "?") .. (#open > 1 and ("  |cff808080+" .. (#open - 1) .. " more|r") or ""),
       button = "View", onClick = function() ns.SetView(open[1]) end,
       tipTitle = "Still open", tipLines = { "A class quest or mount you've outleveled without doing. It no longer holds up the route. View it; Done or Skip there clears this." } }
+  end
+  local dst, ddone, dhave, dmissing = ns.DungeonPrep()
+  if dst then
+    local q = dmissing[1]
+    local wp = ns.QuestStartWaypoint(q)
+    local total = #ddone + #dhave + #dmissing
+    return { icon = ns.KIND_ICONS.dungeon,
+      text = ns.C("cur") .. (dst.title or "Dungeon") .. "|r fits now: " .. (#dhave + #ddone) .. "/" .. total
+        .. " quests. Get " .. Gold(type(q) == "table" and q[1] or tostring(q)) .. (#dmissing > 1 and ("  |cff808080+" .. (#dmissing - 1) .. " more|r") or ""),
+      button = wp and "Map" or "View",
+      onClick = wp and function() ns.Fire("SetWaypoints", { id = dst.id .. ":prep", title = type(q) == "table" and q[1] or "", wp = { wp } }, true) end
+        or function() for i, st in ipairs(ns.route) do if st == dst then ns.SetView(i) end end end,
+      onRightClick = function() ns.char.prepHide = ns.char.prepHide or {}; ns.char.prepHide[dst.id] = true; ns.Fire("Refresh") end,
+      tipTitle = (dst.title or "Dungeon") .. " quests",
+      tipLines = { dst.text or "", "Pick them up before you go in. Right-click to stop reminding you about this dungeon." } }
   end
   local chain, astep, ai = ns.AttunementHint and ns.AttunementHint(step)
   if chain then
@@ -555,7 +653,7 @@ local function RefreshCompact(step, idx, cur, c, zf, banner)
   Crest(18, 10, y)
   frame.close:Show(); frame.dots:Show()
   y = LayoutBanner(banner, y + 24)
-  local text = c.head .. (c.count and ("  " .. UI.AccentHex() .. c.count .. "|r") or "")
+  local text = (c.label and FlightLabel() and (FlightLabel() .. "\n") or "") .. c.head .. (c.count and ("  " .. UI.AccentHex() .. c.count .. "|r") or "")
   if c.near then text = text .. ("  " .. ns.C("good") .. "%d yd|r"):format(c.near.dist) end
   if idx ~= cur then text = text .. "  " .. ns.C("info") .. "(viewing)|r" end
   frame.action:ClearAllPoints()
@@ -577,6 +675,8 @@ local function RefreshCompact(step, idx, cur, c, zf, banner)
   frame.bar:ClearAllPoints(); frame.bar:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 10, 6)
   frame.bar:Show()
   frame:SetHeight(math.max(y, 34) + 8)
+  -- The item button sits just outside the compact tracker's right edge.
+  if ns.QuestItemButton then ns.QuestItemButton(c.item, frame, 34, 2) end
 end
 
 local function Refresh()
@@ -589,6 +689,7 @@ local function Refresh()
   local idx = ns.ViewIndex()
   local step = ns.route[idx]
   local compact = IsCompact()
+  hearthShown = false
   local flair = Flair()
 
   if not step then
@@ -600,6 +701,7 @@ local function Refresh()
     frame.band:SetText("The guide covers levels 1-60 for every race. Type /cguide sync, or open the full guide for talents, gear and professions.")
     frame.band:Show()
     frame:SetHeight(80)
+    if ns.QuestItemButton then ns.QuestItemButton(nil) end
     return
   end
 
@@ -651,6 +753,20 @@ local function Refresh()
   frame.band:Show()
 
   local y = math.max(44, 10 + frame.title:GetStringHeight() + 2 + frame.band:GetStringHeight() + 4)
+  local paceText = idx == cur and ns.PaceText and ns.PaceText(step)
+  if paceText then
+    frame.pace:ClearAllPoints(); frame.pace:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
+    frame.pace:SetText(paceText)
+    frame.pace:Show()
+    y = y + frame.pace:GetStringHeight() + 4
+  end
+  local partyText = PartyText()
+  if partyText then
+    frame.partyLine:ClearAllPoints(); frame.partyLine:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
+    frame.partyLine:SetText(partyText)
+    frame.partyLine:Show()
+    y = y + frame.partyLine:GetStringHeight() + 4
+  end
   frame.bar:SetSize(W - 20, 4)
   frame.bar:SetMinMaxValues(0, 1); frame.bar:SetValue(zf)
   frame.bar.text:SetText("")
@@ -684,8 +800,8 @@ local function Refresh()
   now.head:SetWidth(W - 78 - math.max(34, cw)); now.sub:SetWidth(W - 112)
   local textH = now.head:GetStringHeight() + ((c.sub and c.sub ~= "") and (now.sub:GetStringHeight() + 3) or 0)
   local by = 24 + textH + 8
-  now.onDone, now.whole = c.onDone, c.s == nil
-  now.done:Hide(); now.map:Hide(); now.later:Hide()
+  now.onDone, now.whole, now.onSkip = c.onDone, c.s == nil, c.skip
+  now.done:Hide(); now.map:Hide(); now.later:Hide(); now.skip:Hide()
   local hasMap = (c.s and ns.SubWaypoints(c.s)) or (not c.s and step.wp)
   if c.near then
     now.map:ClearAllPoints(); now.map:SetPoint("TOPLEFT", 12, -by); now.map:Show()
@@ -700,12 +816,20 @@ local function Refresh()
       if anchor then now.map:SetPoint("LEFT", anchor, "RIGHT", 4, 0) else now.map:SetPoint("TOPLEFT", 12, -by) end
       now.map:Show(); anchor = now.map
     end
+    if c.skip then
+      now.skip:ClearAllPoints()
+      if anchor then now.skip:SetPoint("LEFT", anchor, "RIGHT", 4, 0) else now.skip:SetPoint("TOPLEFT", 12, -by) end
+      now.skip:Show(); anchor = now.skip
+    end
     if not anchor then by = by - 24 end
   end
   local nowH = by + 20 + 10
+  -- Room for the quest item button in the bottom-right corner.
+  if c.item then nowH = math.max(nowH, 24 + 30 + 10) end
   now:SetHeight(nowH)
   now:ClearAllPoints(); now:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -y)
   now:Show()
+  if ns.QuestItemButton then ns.QuestItemButton(c.item, now, -8, 8) end
   y = y + nowH + 8
 
   -- THEN.
@@ -726,6 +850,8 @@ local function Refresh()
         r.box.tex:SetTexture(UI.STATUS.todo)
         local head, sub = Split(s)
         local prog = ns.SubProgress(s)
+        local pn = s.act == "accept" and s.quest and PartyNote(s.quest[2])
+        if pn then head = head .. "  " .. ns.C("info") .. "(" .. pn .. ")|r" end
         r.text:SetText("|cffdddddd" .. head .. "|r" .. (prog and ("  |cffaaaaaa(" .. prog .. ")|r") or "")
           .. (sub and ("\n|cff8a8a8a" .. sub .. "|r") or ""))
         r:ClearAllPoints(); r:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
@@ -759,7 +885,7 @@ local function Refresh()
     local h = frame.heads
     h.icon:SetTexture(hu.icon)
     h.text:SetText(hu.text)
-    h.onClick, h.tipTitle, h.tipLines = hu.onClick, hu.tipTitle, hu.tipLines
+    h.onClick, h.onRightClick, h.tipTitle, h.tipLines = hu.onClick, hu.onRightClick, hu.tipTitle, hu.tipLines
     h.btn:SetShown(hu.button ~= nil)
     if hu.button then h.btn:SetText(hu.button) end
     h.text:SetWidth(hu.button and (W - 110) or (W - 46))
@@ -858,6 +984,17 @@ ns.On("NearbyMoved", function(dist)
     frame.now.label:SetText(ns.C("cur") .. "NOW|r   " .. ns.C("good") .. ("READY · %d YD|r"):format(dist)
       .. (near.more > 0 and ("  |cff808080+" .. near.more .. " more here|r") or ""))
   end
+end)
+if C_Timer and C_Timer.NewTicker then
+  C_Timer.NewTicker(30, function() if hearthShown and frame and frame:IsShown() then Refresh() end end)
+end
+
+-- The flight countdown ticks without a full refresh.
+ns.On("FlightTick", function()
+  if not (frame and frame:IsShown()) then return end
+  local label = FlightLabel()
+  if not label then return end
+  if IsCompact() then Refresh() else frame.now.label:SetText(label) end
 end)
 ns.On("ToggleTracker", function(forceShow)
   if not frame then return end

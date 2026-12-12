@@ -6,4 +6,5 @@
   <Binding name="COFFEYGUIDE_PREV" category="ADDONS">CoffeyGuide_Binding("prev")</Binding>
   <Binding name="COFFEYGUIDE_WAYPOINT" category="ADDONS">CoffeyGuide_Binding("waypoint")</Binding>
   <Binding name="COFFEYGUIDE_COMPACT" category="ADDONS">CoffeyGuide_Binding("compact")</Binding>
+  <Binding name="CLICK CoffeyGuideItemButton:LeftButton" category="ADDONS"/>
 </Bindings>
