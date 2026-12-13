@@ -67,9 +67,15 @@ const soft = `<defs><radialGradient id="g"><stop offset="0" stop-color="#fff"/><
   `<stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>`;
 write("fx_dot", svg(32, 32, "0 0 32 32", soft, `<circle cx="16" cy="16" r="16" fill="url(#g)"/>`));
 write("fx_leaf", svg(32, 32, "0 0 32 32", "", `<path d="M3 16C9 4 23 4 29 16C23 28 9 28 3 16Z" fill="#fff"/>`));
-write("fx_rune", svg(32, 32, "0 0 32 32", "", `<path d="M16 2L30 16L16 30L2 16Z" fill="none" stroke="#fff" stroke-width="4"/><circle cx="16" cy="16" r="4" fill="#fff"/>`));
+// Rune: a small soft diamond with a bright core.
+write("fx_rune", svg(32, 32, "0 0 32 32", soft, `<path d="M16 3L29 16L16 29L3 16Z" fill="url(#g)"/><path d="M16 10L22 16L16 22L10 16Z" fill="#fff"/>`));
 write("fx_streak", svg(64, 16, "0 0 64 16", `<defs><linearGradient id="s"><stop offset="0" stop-color="#fff" stop-opacity="0"/>` +
   `<stop offset="1" stop-color="#fff"/></linearGradient></defs>`, `<rect x="0" y="5" width="64" height="6" rx="3" fill="url(#s)"/>`));
+
+// Edge glow: bright on the left, fading to nothing; tinted and turned for each edge in game.
+write("glow_edge", svg(32, 32, "0 0 32 32", `<defs><linearGradient id="e"><stop offset="0" stop-color="#fff"/>` +
+  `<stop offset="0.35" stop-color="#fff" stop-opacity="0.45"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>`,
+  `<rect width="32" height="32" fill="url(#e)"/>`));
 
 fs.writeFileSync(luaOut,
 `-- Coffey's Leveling Guide tracker themes: one look per class (levels 1-9) and per talent tree.

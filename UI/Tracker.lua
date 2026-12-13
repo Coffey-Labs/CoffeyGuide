@@ -151,32 +151,36 @@ local CORNERS = {
 -- Particles: texture, size, where they start (fraction from the top), and blend.
 local FX = {
   rise = { tex = "fx_dot", w = 8, h = 8, top = 1.0 }, mote = { tex = "fx_dot", w = 10, h = 10, top = 0.78 },
-  wisp = { tex = "fx_dot", w = 14, h = 14, top = 0.92 }, rune = { tex = "fx_rune", w = 8, h = 8, top = 0.96 },
+  wisp = { tex = "fx_dot", w = 14, h = 14, top = 0.92 }, rune = { tex = "fx_rune", w = 9, h = 9, top = 0.96 },
   glint = { tex = "fx_dot", w = 10, h = 10 }, fall = { tex = "fx_dot", w = 7, h = 7, top = 0 },
   spark = { tex = "fx_streak", w = 26, h = 6, top = 0.88 }, leaf = { tex = "fx_leaf", w = 10, h = 6, top = 0 },
 }
 local FX_COUNT = { full = 10, calm = 4, off = 0 }
 
-local function Grad(parent, layer, sub)
-  local t = parent:CreateTexture(nil, layer, nil, sub)
-  t:SetTexture("Interface\\Buttons\\WHITE8X8")
-  return t
-end
-
 -- Soft glow along the inside of each edge of `anchor` (default: parent), drawn on `parent`.
+-- The fade is in the texture (glow_edge), turned for each edge, so a pulse animating the
+-- alpha can't flatten it.
+local EDGE_COORDS = {
+  left = { 0, 0, 0, 1, 1, 0, 1, 1 }, right = { 1, 0, 1, 1, 0, 0, 0, 1 },
+  top = { 0, 0, 1, 0, 0, 1, 1, 1 }, bottom = { 1, 0, 0, 0, 1, 1, 0, 1 },
+}
 local function EdgeGlow(parent, layer, sub, depth, anchor)
   local a = anchor or parent
   local e = { parent = parent, depth = depth }
-  e.top = Grad(parent, layer, sub); e.top:SetPoint("TOPLEFT", a); e.top:SetPoint("TOPRIGHT", a); e.top:SetHeight(depth)
-  e.bottom = Grad(parent, layer, sub); e.bottom:SetPoint("BOTTOMLEFT", a); e.bottom:SetPoint("BOTTOMRIGHT", a); e.bottom:SetHeight(depth)
-  e.left = Grad(parent, layer, sub); e.left:SetPoint("TOPLEFT", a); e.left:SetPoint("BOTTOMLEFT", a); e.left:SetWidth(depth)
-  e.right = Grad(parent, layer, sub); e.right:SetPoint("TOPRIGHT", a); e.right:SetPoint("BOTTOMRIGHT", a); e.right:SetWidth(depth)
-  function e:Paint(c, a)
-    local on, off = { c[1], c[2], c[3], a }, { c[1], c[2], c[3], 0 }
-    UI.Gradient(self.top, "VERTICAL", off, on); UI.Gradient(self.bottom, "VERTICAL", on, off)
-    UI.Gradient(self.left, "HORIZONTAL", on, off); UI.Gradient(self.right, "HORIZONTAL", off, on)
+  for k, tc in pairs(EDGE_COORDS) do
+    local t = parent:CreateTexture(nil, layer, nil, sub)
+    t:SetTexture(ns.Theme.ART .. "glow_edge")
+    t:SetTexCoord(unpack(tc))
+    e[k] = t
   end
-  function e:SetShown(v) for _, k in ipairs({ "top", "bottom", "left", "right" }) do self[k]:SetShown(v) end end
+  e.top:SetPoint("TOPLEFT", a); e.top:SetPoint("TOPRIGHT", a); e.top:SetHeight(depth)
+  e.bottom:SetPoint("BOTTOMLEFT", a); e.bottom:SetPoint("BOTTOMRIGHT", a); e.bottom:SetHeight(depth)
+  e.left:SetPoint("TOPLEFT", a); e.left:SetPoint("BOTTOMLEFT", a); e.left:SetWidth(depth)
+  e.right:SetPoint("TOPRIGHT", a); e.right:SetPoint("BOTTOMRIGHT", a); e.right:SetWidth(depth)
+  function e:Paint(c, alpha)
+    for k in pairs(EDGE_COORDS) do self[k]:SetVertexColor(c[1], c[2], c[3], alpha) end
+  end
+  function e:SetShown(v) for k in pairs(EDGE_COORDS) do self[k]:SetShown(v) end end
   return e
 end
 
@@ -382,7 +386,7 @@ local function PaintOrnate(look, compact)
     t:ClearAllPoints(); t:SetPoint(spot[1], frame, spot[1], spot[2] * off, spot[3] * off)
     t:Show()
   end
-  orn.glow:Paint(c.glow, compact and 0.10 or 0.16); orn.glow:SetShown(true)
+  orn.glow:Paint(c.glow, compact and 0.12 or 0.2); orn.glow:SetShown(true)
   local motion = Theme.Motion()
   if compact then
     orn.halo:Hide(); orn.haloPulse:Stop()
@@ -405,7 +409,7 @@ end
 -- The NOW card's pulse and particles, once the panel's height is known.
 local function PaintOrnateBody(look, h)
   local c, motion = look.c, Theme.Motion()
-  orn.pulse:Paint(c.glow, 0.22); orn.pulse:SetShown(true)
+  orn.pulse:Paint(c.glow, 0.32); orn.pulse:SetShown(true)
   orn.pulse:Run(motion)
   if motion == "off" then StopParticles() else RunParticles(look, motion, h) end
 end
@@ -1037,9 +1041,9 @@ local function Refresh()
   nm:SetShown(look ~= nil or (flair and mark ~= nil))
   nm:ClearAllPoints()
   if look then
-    nm:SetTexture(look.emblem); nm:SetTexCoord(0, 1, 0, 1); nm:SetDesaturated(false)
+    nm:SetTexture(look.emblem); nm:SetDesaturated(false)
     nm:SetVertexColor(1, 1, 1, 0.15)
-    nm:SetSize(134, 134); nm:SetPoint("BOTTOMRIGHT", 28, -34)
+    nm:SetPoint("BOTTOMRIGHT") -- size and crop once the card's height is known
   elseif flair and mark then
     local r, g, b = UI.Accent()
     nm:SetTexture("Interface\\Icons\\" .. mark); nm:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -1149,6 +1153,14 @@ local function Refresh()
   -- Room for the quest item button in the bottom-right corner.
   if c.item then nowH = math.max(nowH, 24 + 30 + 10) end
   now:SetHeight(nowH)
+  if look then
+    -- The emblem sits 28px past the card's right edge and 34px below it; show only the part on
+    -- the card (the card doesn't clip its own textures).
+    local S, R, B = 134, 28, 34
+    local vw, vh = S - R, math.min(nowH, S - B)
+    now.mark:SetSize(vw, vh)
+    now.mark:SetTexCoord(0, vw / S, (S - B - vh) / S, (S - B) / S)
+  end
   now:ClearAllPoints(); now:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -y)
   now:Show()
   if ns.QuestItemButton then ns.QuestItemButton(c.item, now, -8, 8) end
