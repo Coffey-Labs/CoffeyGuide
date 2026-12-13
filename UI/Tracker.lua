@@ -629,7 +629,14 @@ local function Create()
   frame:SetFrameStrata("MEDIUM")
   frame:SetClampedToScreen(true)
   frame:SetMovable(true); frame:EnableMouse(true); frame:RegisterForDrag("LeftButton")
-  frame:SetScript("OnDragStart", function(self) if not ns.db.lock then self:StartMoving() end end)
+  frame:SetScript("OnDragStart", function(self)
+    if not ns.db.lock then self:StartMoving(); return end
+    -- Locked: say so (once a session), or it just seems stuck.
+    if not self.lockHinted then
+      self.lockHinted = true
+      ns.Print("The tracker is locked. Untick \"Lock the tracker, arrow and popup in place\" in /cguide settings to move it.")
+    end
+  end)
   frame:SetScript("OnDragStop", function(self) SavePos(self); if ns.QuestItemButtonMoved then ns.QuestItemButtonMoved() end end)
   frame:HookScript("OnHide", function() if ns.QuestItemButton then ns.QuestItemButton(nil) end end)
   -- Shown again (also after Alt-Z hides the whole UI): lay out again, which brings the item button back.
