@@ -40,6 +40,10 @@ UI.FLAT = FLAT
 
 function UI.Accent()
   if ns.db and ns.db.accentGold then return 1, 0.78, 0.18 end
+  if UI.ThemeAccent then
+    local r, g, b = UI.ThemeAccent()
+    if r then return r, g, b end
+  end
   local cls = ns.player and ns.player.class
   local c = cls and ((C_ClassColor and C_ClassColor.GetClassColor and C_ClassColor.GetClassColor(cls))
                      or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls]))

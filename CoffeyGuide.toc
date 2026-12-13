@@ -57,6 +57,8 @@ Waypoints.lua
 Gear.lua
 QoL.lua
 UI\Widgets.lua
+UI\ThemeData.lua
+UI\Themes.lua
 UI\Tracker.lua
 UI\ItemButton.lua
 UI\Guide.lua

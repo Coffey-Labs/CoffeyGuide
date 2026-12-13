@@ -1,9 +1,10 @@
 -- Coffey's Leveling Guide welcome panel: shown once per character after the quest history has been
 -- read. It says what the guide detected (character, build, progress already made), lets the player
--- pick a tracker layout and the automation they want, and gets out of the way.
+-- pick a tracker layout, theme and the automation they want, and gets out of the way.
 local ADDON, ns = ...
 local UI = ns.UI
 local panel
+local themeSeg -- the theme picker, made on first show
 
 local function Line(parent, font)
   local t = UI.Text(parent, font or "GameFontHighlight")
@@ -46,6 +47,9 @@ local function Create()
     ns.db.compact = v == "compact"
     ns.Fire("SettingsChanged")
   end)
+
+  -- The tracker theme for this character (built on first show: the choices depend on the class).
+  panel.themeHead = UI.Section(panel, "Tracker theme")
 
   panel.autoHead = UI.Section(panel, "Automation (all optional; hold Shift to bypass)")
   panel.checks = {}
@@ -117,6 +121,18 @@ local function Fill()
   local y = 72 + panel.found:GetStringHeight() + 16
   panel.layoutHead:ClearAllPoints(); panel.layoutHead:SetPoint("TOPLEFT", 20, -y); y = y + 24
   panel.layout:ClearAllPoints(); panel.layout:SetPoint("TOPLEFT", 20, -y); panel.layout:Update(); y = y + 34
+  panel.themeHead:SetShown(ns.Theme.Ornate())
+  if ns.Theme.Ornate() then
+    if not themeSeg then
+      themeSeg = UI.Segmented(panel, ns.Theme.PickerOptions(), ns.Theme.PickerValue, ns.Theme.PickerSet)
+    end
+    panel.themeHead:ClearAllPoints(); panel.themeHead:SetPoint("TOPLEFT", 20, -y); y = y + 24
+    themeSeg:ClearAllPoints(); themeSeg:SetPoint("TOPLEFT", 20, -y); themeSeg:Update(); themeSeg:Show(); y = y + 34
+    -- Wide enough for the theme names (Beast Mastery, Marksmanship...).
+    panel:SetWidth(math.max(440, themeSeg:GetWidth() + 40))
+  elseif themeSeg then
+    themeSeg:Hide()
+  end
   panel.autoHead:ClearAllPoints(); panel.autoHead:SetPoint("TOPLEFT", 20, -y); y = y + 22
   for i, cb in ipairs(panel.checks) do
     cb:ClearAllPoints(); cb:SetPoint("TOPLEFT", 18 + ((i - 1) % 2) * 200, -y)

@@ -29,8 +29,13 @@ uses that name and the `/fg` command.
   count, Done and Show on map, then the next two objectives, one heads-up at a time
   (a jump offer, a talent point, a class quest left open) and where you go after this
   zone. When a quest is ready and its turn-in NPC is within 100 yards, it goes first
-  while you're passing. Class flair dresses it in your class colors. Compact mode is
-  just the next action, with a checkbox. It fades in combat, goes compact in dungeons
+  while you're passing. Compact mode is just the next action, with a checkbox.
+- **Tracker themes**: the tracker wears art for your class and talent tree, 37 looks in
+  all: a look for each class before level 10 and one for every tree, each with its own
+  emblem, corners, top ornament and drifting particles (Protection Paladins get an
+  Alliance and a Horde version). Automatic follows the tree you've put the most points
+  in, or pick any look for the character; motion can be calmed or turned off, and the
+  Simple and Plain styles are still there. It fades in combat, goes compact in dungeons
   and hides in raids and battlegrounds (all optional).
 - **Quest item button**: when the objective needs an item you carry (seeds to plant, a
   kit to use), a button for it sits on the NOW card, with its own key binding.
@@ -123,6 +128,11 @@ client.
 It also runs a progress-detection scenario: quests from a later zone in the log, the
 jump and its undo, and a quest that should count as passed by. In zsh, quote-split the
 arguments (`${=args}`) if you loop over several characters.
+
+Tracker theme art lives in `tools/themes/art.html` (the vector drawings and colors for every
+look). `sh tools/themes/build.sh` turns it into `Art/Themes/*.tga` and `UI/ThemeData.lua`
+(needs node, rsvg-convert and ImageMagick), and `lua5.1 tools/themes/test.lua` checks the
+theme rules and that every texture is there.
 
 `tools/validate_plans.lua` checks a quest-plan data file:
 
