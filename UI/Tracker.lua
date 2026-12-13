@@ -526,6 +526,7 @@ local function OpenMenu(rebuild)
   head("Tracker")
   item(IsCompact() and "Full tracker" or "Compact tracker", function() ns.Fire("ToggleCompact") end)
   if ns.Theme.Ornate() then item("Theme: " .. ns.Theme.Label() .. "  |cff9a9a9a\194\187|r", page("theme")) end
+  item(ns.db.questList and "Hide the quest list" or "Show the quest list", function() ns.Fire("ToggleQuestList") end)
   item("Open the full guide", function() ns.Fire("OpenGuide") end)
   item("Hide the tracker", function() frame:Hide(); ns.char.hidden = true end)
   end

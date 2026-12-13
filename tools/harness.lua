@@ -8,7 +8,7 @@ local P = { race = arg[3] or "Undead", raceFile = arg[4] or "Scourge", class = a
 local function mock(name)
   local o = { _name = name, _shown = true, _text = "", _w = 300 }
   local creators = { CreateTexture = 1, CreateFontString = 1, CreateAnimationGroup = 1, CreateAnimation = 1,
-                     GetFontString = 1, GetParent = 1 }
+                     GetFontString = 1 }
   return setmetatable(o, { __index = function(t, k)
     if creators[k] then return function() return mock(k) end end
     if k == "GetStringHeight" then return function() return 12 end end
@@ -16,6 +16,15 @@ local function mock(name)
     if k == "GetWidth" then return function(self) return self._w end end
     if k == "SetWidth" then return function(self, w) self._w = w end end
     if k == "GetHeight" then return function() return 20 end end
+    if k == "GetEffectiveScale" then return function() return 1 end end
+    if k == "GetLeft" then return function() return 900 end end
+    if k == "GetRight" then return function() return 1240 end end
+    if k == "GetTop" then return function() return 700 end end
+    if k == "GetCenter" then return function() return 1070, 500 end end
+    if k == "GetParent" then return function(self) return rawget(self, "_parent") or UIParent end end
+    if k == "SetParent" then return function(self, p) rawset(self, "_parent", p) end end
+    if k == "IsVisible" then return function(self) return self._shown end end
+    if k == "NumLines" then return function() return 0 end end
     if k == "GetText" then return function(self) return self._text end end
     if k == "SetText" then return function(self, v) self._text = v end end
     if k == "GetPoint" then return function() return "CENTER", nil, "CENTER", 0, 0 end end
@@ -35,8 +44,9 @@ local function mock(name)
 end
 
 local allFrames = {}
-function CreateFrame(_, name)
+function CreateFrame(_, name, parent)
   local f = mock(name)
+  rawset(f, "_parent", parent)
   allFrames[#allFrames + 1] = f
   if name then _G[name] = f end
   return f
@@ -952,6 +962,112 @@ local pop = _G.CoffeyGuideUpgrade
 assert(not (pop and pop._shown and (pop.title._text or ""):find("3002")), "no equip popup for an item you can't use")
 C_TooltipInfo = nil
 print("gear: class-only and off-hand items are left out of upgrades")
+
+---------------------------------------------------------------- 3.7.0: our own arrow, quest list, pins
+assert(TomTom == nil and Questie == nil and QuestieLoader == nil, "tested with neither TomTom nor Questie")
+completed = {}; ns.completed = {}; wipe(ns.completedNames); questLog = {}; OBJECTIVES = {}; fire("QUEST_LOG_UPDATE")
+SlashCmdList.COFFEYGUIDE("reset"); ns.SetView(nil)
+local arrowF, trackerF = _G.CoffeyGuideArrow, _G.CoffeyGuideTracker
+assert(arrowF, "the guide's own arrow exists")
+-- Its colors are the look the tracker wears (any style), gold with the gold accent.
+local look = ns.Theme.Look(P.class, (ns.Theme.CurrentTab()), P.faction)
+assert(look and ns.Waypoints.Colors() == look.c, "the arrow wears the tracker theme's colors")
+ns.db.accentGold = true; assert(ns.Waypoints.Colors() ~= look.c, "gold accent: a gold arrow"); ns.db.accentGold = false
+-- Docked beside the tracker, floats on right-click.
+ns.Fire("Refresh")
+assert(arrowF:GetParent() == trackerF, "docked: a child of the tracker")
+arrowF._scripts.OnClick(arrowF, "RightButton")
+assert(ns.db.arrowDock == false and arrowF:GetParent() == UIParent, "right-click: it floats")
+arrowF._scripts.OnClick(arrowF, "RightButton")
+assert(ns.db.arrowDock == true and arrowF:GetParent() == trackerF, "right-click again: docked")
+trackerF:Hide(); ns.Waypoints.Place()
+assert(arrowF:GetParent() == UIParent, "tracker hidden: the arrow floats rather than vanishing")
+trackerF:Show(); ns.Waypoints.Place()
+-- Pointing: distance while walking, Arrived on the spot.
+local t0 = ns.Waypoints.Target()
+if t0 then
+  GetPlayerFacing = function() return 0 end
+  PLAYER_POS = { t0.map, t0.x, t0.y + 0.2 }
+  arrowF._scripts.OnUpdate(arrowF, 0.05)
+  assert(arrowF.dist._text:find("200 yd"), "arrow distance: " .. tostring(arrowF.dist._text))
+  PLAYER_POS = { t0.map, t0.x, t0.y + 0.15 }; arrowF._scripts.OnUpdate(arrowF, 1)
+  PLAYER_POS = { t0.map, t0.x, t0.y + 0.10 }; arrowF._scripts.OnUpdate(arrowF, 1)
+  assert(arrowF.dist._text:find("100 yd") and arrowF.dist._text:find(":"), "walking toward it: an ETA: " .. arrowF.dist._text)
+  PLAYER_POS = { t0.map, t0.x, t0.y + 0.002 }; arrowF._scripts.OnUpdate(arrowF, 0.05)
+  assert(arrowF.dist._text:find("Arrived") or ns.Waypoints.Target() ~= t0, "on the spot: arrived (or on to the next point)")
+  print("arrow: " .. P.class .. " theme, docked, 200 yd -> ETA -> Arrived")
+end
+-- /way sets an arrow anywhere; the guide doesn't take it back until its objective changes.
+PLAYER_POS = { 1411, 0.5, 0.5 }
+assert(SlashCmdList.COFFEYGUIDEWAY, "/way is ours when nothing else claims it")
+SlashCmdList.COFFEYGUIDEWAY("52.1 43.8 Test spot")
+local wt = ns.Waypoints.Target()
+assert(wt and wt.label == "Test spot" and wt.map == 1411 and math.abs(wt.x - 0.521) < 1e-6, "/way x y note")
+ns.Fire("Refresh"); questLog = {}; fire("QUEST_LOG_UPDATE")
+assert(ns.Waypoints.Target() and ns.Waypoints.Target().label == "Test spot", "a waypoint you set stays across refreshes")
+SlashCmdList.COFFEYGUIDEWAY("clear")
+assert(ns.Waypoints.Target() == nil, "/way clear")
+assert(not ns.Waypoints.Way("north please"), "/way without numbers explains itself")
+ns.Fire("WaypointCurrent", false)
+PLAYER_POS = nil
+
+-- Quest pins, mob tooltips and the quest list, from the guide's own data.
+local qStep, qRows = nil, {}
+for i = ns.CurrentIndex(), #ns.route do
+  local st = ns.route[i]
+  for _, s in ipairs(ns.PlanFor(st) or {}) do
+    if s.quest and s.quest[2] and s.wp then
+      qRows[s.quest[2]] = qRows[s.quest[2]] or {}
+      qRows[s.quest[2]][s.act] = s
+    end
+  end
+  qStep = st
+  local found
+  for id, r in pairs(qRows) do if r.turnin and (r.kill or r.collect) then found = id end end
+  if found then qRows = { id = found, rows = qRows[found] }; break end
+end
+if qRows.id then
+  local id, rows = qRows.id, qRows.rows
+  local obj = (rows.kill or rows.collect)
+  OBJECTIVES[id] = { { text = "Hexed Troll slain: 3/8", finished = false, numFulfilled = 3, numRequired = 8 } }
+  questLog = { { rows.turnin.quest[1], id } }; fire("QUEST_LOG_UPDATE")
+  local kinds = {}
+  for _, sp in ipairs(ns.QuestMap.Specs()) do if sp.id == id then kinds[sp.kind] = sp end end
+  assert(kinds.turnin and kinds.turnin.grey and not kinds.turnin.ready, "a ? for a quest in the log, grey until ready")
+  assert(kinds.area, "a ring over the objective area")
+  local ml = ns.QuestMap.MobLines("Hexed Troll")
+  assert(ml and ml[1].title == rows.turnin.quest[1] and ml[1].objectives[1].have == 3, "mob tooltip names the quest and count")
+  assert(ns.QuestMap.MobLines("Someone Else") == nil, "other mobs: nothing")
+  -- The quest list shows it with its objective; the arrow goes to the objective area.
+  local ql = _G.CoffeyGuideQuestList
+  assert(ql and ql._shown, "the quest list shows with quests in the log")
+  local seen, objLine = false, false
+  for _, ln in ipairs(ns.QuestList.Lines()) do
+    if ln.kind == "quest" and ln.id == id then seen = true end
+    if ln.kind == "obj" and ln.id == id and ln.text:find("3/8") then objLine = true end
+  end
+  assert(seen and objLine, "quest and objective count in the list")
+  local wp = ns.QuestList.Target(id)
+  assert(wp and wp[1] == obj.wp[1] and wp[2] == obj.wp[2], "unfinished: the arrow goes to the objective")
+  -- Ready: the turn-in.
+  OBJECTIVES[id] = nil; questLog = { { rows.turnin.quest[1], id, true } }; fire("QUEST_LOG_UPDATE")
+  local ready = false
+  for _, ln in ipairs(ns.QuestList.Lines()) do if ln.kind == "ready" and ln.id == id then ready = ln.text:find("Ready") ~= nil end end
+  assert(ready, "a ready quest says so in the list")
+  wp = ns.QuestList.Target(id)
+  assert(wp and wp[2] == rows.turnin.wp[2], "ready: the arrow goes to the turn-in")
+  kinds = {}
+  for _, sp in ipairs(ns.QuestMap.Specs()) do if sp.id == id then kinds[sp.kind] = sp end end
+  assert(kinds.turnin and kinds.turnin.ready and not kinds.area, "ready: a gold ?, no objective ring")
+  ns.QuestList.Lines(); ns.Fire("Refresh")
+  -- Fold, toggle off, and the setting brings the game's list back.
+  ns.char.qlFolded = true; ns.QuestList.Refresh(); ns.char.qlFolded = nil
+  ns.Fire("ToggleQuestList"); assert(not ql._shown, "toggled off"); ns.Fire("ToggleQuestList")
+  print("quest list: " .. rows.turnin.quest[1] .. " with objectives, ready line, arrow targets; pins and mob tooltip")
+  OBJECTIVES = {}; questLog = {}; fire("QUEST_LOG_UPDATE")
+end
+SlashCmdList.COFFEYGUIDE("list"); SlashCmdList.COFFEYGUIDE("list")
+SlashCmdList.COFFEYGUIDE("way 40 60")
 
 ns.QuestItemButton = realItemButton
 CoffeyGuide_Binding("check"); CoffeyGuide_Binding("compact"); CoffeyGuide_Binding("waypoint")

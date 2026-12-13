@@ -4,7 +4,7 @@ local Print = ns.Print
 
 local DEFAULTS = {
   arrow = true, pins = true, autoWaypoint = true, toasts = true, lock = false, scale = 1.0,
-  autoSkip = true, useTomTom = true, showOptional = true, talentGlow = true,
+  autoSkip = true, showOptional = true, talentGlow = true,
   gearAdvisor = true, rewardHints = true,
   autoAccept = false, autoTurnIn = false, sellGreys = false, autoRepair = false,
   minimap = { hide = false },
@@ -17,6 +17,9 @@ local DEFAULTS = {
   -- flight times.
   itemButton = true, groupTags = true, logWarn = true, showPace = true, dungeonPrep = true,
   partySync = true, flightTimes = true,
+  -- 3.7.0: the guide's own arrow (no TomTom), quest list, quest pins and mob tooltips (no Questie).
+  arrowDock = true, questList = true, questListDock = true, questPins = true, mobTooltips = true,
+  hideQuestWatch = true,
 }
 
 ns.player = {}
@@ -900,7 +903,9 @@ SlashCmdList.COFFEYGUIDE = function(msg)
   elseif msg == "next" then ns.SetView(ns.ViewIndex() + 1)
   elseif msg == "prev" then ns.SetView(ns.ViewIndex() - 1)
   elseif msg == "sync" then ns.SyncHistory(true)
-  elseif msg == "wp" or msg == "way" then ns.Fire("SetWaypoints", ns.route[ns.ViewIndex()], true)
+  elseif msg == "wp" or msg == "way" then ns.Fire("WaypointCurrent", true)
+  elseif msg:match("^way%s") then ns.Waypoints.Way((msg:gsub("^way%s*", "")))
+  elseif msg == "list" or msg == "questlist" then ns.Fire("ToggleQuestList")
   elseif msg == "reset" then
     ns.ResetProgress()
   elseif msg == "resetpos" then
@@ -920,7 +925,7 @@ SlashCmdList.COFFEYGUIDE = function(msg)
     Print("Coffey's Leveling Guide is free. To support Coffey Labs: " .. ns.SUPPORT); ns.ShowLink(ns.SUPPORT)
   else
     Print("/cguide - show/hide tracker   /cguide guide | talents | spec | gear | prof | quests | gold | dungeons | settings")
-    Print("/cguide next | prev | check | compact   /cguide wp - waypoints for this step   /cguide pace   /cguide sync   /cguide welcome")
+    Print("/cguide next | prev | check | compact | list   /cguide wp - arrow to this objective   /cguide way x y [note]   /cguide pace   /cguide sync   /cguide welcome")
     Print("/cguide reset   /cguide resetpos   /cguide talentdebug   /cguide support")
   end
 end

@@ -20,6 +20,15 @@ uses that name and the `/fg` command.
 - Riverglades, Shen'dralas and Mount Hyjal have no published routes yet, so their
   steps follow the quest chains and quest-giver locations, and some objectives there
   have no waypoint. If a step looks wrong, skip it and open an issue.
+- **Direction arrow** in your tracker theme's colors: it shines when you face the target,
+  shows the distance and time to get there, and says when you've arrived. It docks beside
+  the tracker or floats (right-click it). `/way x y [note]` points it anywhere.
+- **Quest list** under the tracker: the quests in your log by zone with live counts; ready
+  ones say where they go and which way. Click for the arrow, shift-click to link,
+  right-click to share or abandon.
+- **Quest pins** on the world map and minimap: ! where the stop you're on picks up quests,
+  ? where quests in your log are handed in (gold when ready), and a ring over each
+  objective you still need. Mob tooltips name the quest objective a mob counts for.
 - **Attunements and keys**: Onyxia's Lair for both factions, the Scholomance Skeleton Key,
   the City of Dalaran sewer key, the Shadowforge Key and the Seal of Ascension, step by step.
   Steps that fit your leveling (the Onyxia letters in the Burning Steppes, Skeletal Fragments
@@ -76,8 +85,9 @@ uses that name and the `/fg` command.
   under Options > AddOns), key bindings, adjustable tracker and text size, a class-color
   or gold accent, and a colorblind-friendly palette.
 
-Coffey's Leveling Guide needs no other addons. When TomTom, Questie or ForeverDungeonJournal are
-installed it uses them for waypoints and NPC locations, and never changes their
+Coffey's Leveling Guide needs no other addons: the arrow, quest list and quest pins are its
+own. When Questie is installed it adds turn-in and pickup locations for quests that aren't
+on the guide's route; ForeverDungeonJournal adds dungeon notes. It never changes their
 settings or frames.
 
 ## Install
@@ -102,7 +112,9 @@ Cloning this repository straight into `AddOns/` works too.
 | `/cguide check` | Check off the current objective |
 | `/cguide compact` | Switch the tracker between compact and full |
 | `/cguide welcome` | Show the welcome panel again |
-| `/cguide wp` | Set a waypoint for the current step |
+| `/cguide wp` | Point the arrow at the current objective |
+| `/way [zone] x y [note]` | Point the arrow anywhere (`/cguide way ...` if another addon owns `/way`); `/way clear` |
+| `/cguide list` | Show or hide the quest list |
 | `/cguide pace` | Print quest XP left here, XP per hour and time to level |
 | `/cguide sync` | Re-read completed quests |
 | `/cguide reset` | Clear this character's guide progress (manual checkmarks and skips) |

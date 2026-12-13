@@ -633,11 +633,21 @@ local SECTIONS = {
     { "flightTimes", "Flight times on the flight map, and a countdown while flying",
       "Times are learned from your own flights and shared by your characters; routes you haven't flown are estimated (~)." },
   } },
+  { "Quests", {
+    { "questList", "Quest list under the tracker",
+      "The quests in your log by zone, with live counts. Ready ones say where they go and which way. Click a quest for the arrow, shift-click to link it, right-click for more. Right-click its header to dock or float it." },
+    { "hideQuestWatch", "Hide the game's quest watch list while the quest list shows" },
+    { "questPins", "Quest pins on the world map and minimap",
+      "! where this stop picks up quests, ? where quests in your log are handed in (gold when ready), and a ring over each objective you still need." },
+    { "mobTooltips", "Quest objectives in mob tooltips", "Which quest a mob counts for, and how many you still need." },
+  } },
   { "Waypoints", {
     { "autoWaypoint", "Set waypoints for the current objective automatically" },
-    { "arrow", "Show the built-in direction arrow (when TomTom isn't used)" },
+    { "arrow", "Show the direction arrow",
+      "In your tracker theme's colors. It shines when you face the target and shows the distance and time to get there. Right-click it to dock or float; /way x y sets one anywhere." },
+    { "arrowDock", "Dock the arrow beside the tracker",
+      "It follows the tracker, on whichever side has more room. Off, or drag it away: it floats where you put it." },
     { "pins", "Show waypoints on the world map and minimap" },
-    { "useTomTom", "Use TomTom's arrow and waypoints when installed" },
   } },
   { "Talents and gear", {
     { "talentGlow", "Highlight the next talent in the talent window" },
@@ -654,7 +664,8 @@ local SECTIONS = {
     { "accentGold", "Gold accent color instead of your class or theme color" },
     { "colorblind", "Colorblind-friendly colors (blue for done, orange for problems)" },
     { "quiet", "Fewer chat messages (no login line, no level-up text when popups are on)" },
-    { "useQuestie", "Use Questie's database (if installed) for quest NPC locations" },
+    { "useQuestie", "Use Questie (if installed) for quests that aren't on the guide's route",
+      "The guide knows every quest on its route. Questie adds turn-in and pickup locations for the rest." },
   } },
 }
 
