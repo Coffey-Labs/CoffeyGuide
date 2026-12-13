@@ -119,3 +119,14 @@ end
 
 -- Strip "|c...|r" codes etc. for width-insensitive comparisons.
 function ns.Trim(s) return (s or ""):match("^%s*(.-)%s*$") end
+
+-- Item and bag calls moved under C_Item / C_Container in newer clients (WoW Forever has no
+-- global GetItemInfo); use whichever the client has.
+function ns.ItemInfo(item)
+  local f = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+  if f and item then return f(item) end
+end
+function ns.UseBagItem(bag, slot)
+  local f = (C_Container and C_Container.UseContainerItem) or UseContainerItem
+  if f then f(bag, slot) end
+end
