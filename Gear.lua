@@ -101,7 +101,8 @@ end
 -- the tooltip may show a coming upgrade), and so is durability (a broken item can be repaired).
 local function Pattern(fmt)
   if type(fmt) ~= "string" then return nil end
-  local pat = fmt:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%d", "%%d+"):gsub("%%s", ".+")
+  -- Positional forms ("%1$d") as well as plain ones.
+  local pat = fmt:gsub("%%%d+%$", "%%"):gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%d", "%%d+"):gsub("%%s", ".+")
   return "^" .. pat
 end
 local IGNORE = {}
@@ -163,13 +164,19 @@ function G.Blocked(link)
   if blocked[link] ~= nil then return blocked[link] end
   local lines, n = TooltipLines(link)
   if n < 2 then return nil end
+  -- Not loaded yet ("Retrieving item information"): ask again later.
+  if RETRIEVING_ITEM_INFO and lines[1] and lines[1][1] == RETRIEVING_ITEM_INFO then return nil end
   local result = false
   for _, l in ipairs(lines) do if Blocks(l[1], l[2]) then result = true; break end end
   if blockedCount > 400 then wipe(blocked); blockedCount = 0 end
   blocked[link], blockedCount = result, blockedCount + 1
   return result
 end
-function G.ForgetBlocked() wipe(blocked); blockedCount = 0 end
+-- onlyBlocked: keep the "usable" answers (a reputation gain can only unblock items).
+function G.ForgetBlocked(onlyBlocked)
+  if not onlyBlocked then wipe(blocked); blockedCount = 0; return end
+  for k, v in pairs(blocked) do if v then blocked[k] = nil; blockedCount = blockedCount - 1 end end
+end
 
 -- Can the player use this item at all (and is it their best armor type)? The class rules come
 -- first, then the game's own word (red tooltip lines), so nothing is suggested that the game
@@ -415,7 +422,8 @@ ev:RegisterEvent("BAG_UPDATE_DELAYED")
 ev:RegisterEvent("QUEST_COMPLETE")
 ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
-for _, e in ipairs({ "SKILL_LINES_CHANGED", "LEARNED_SPELL_IN_TAB" }) do pcall(ev.RegisterEvent, ev, e) end
+for _, e in ipairs({ "SKILL_LINES_CHANGED", "LEARNED_SPELL_IN_TAB", "UPDATE_FACTION" }) do pcall(ev.RegisterEvent, ev, e) end
+local skillLines
 local pending = false
 ev:SetScript("OnEvent", function(_, event)
   if not ns.db then return end
@@ -423,10 +431,18 @@ ev:SetScript("OnEvent", function(_, event)
     C_Timer.After(0.2, G.RecommendReward)
     return
   end
-  -- Skill-ups (weapon skill rises with every few hits) only clear what the game said about
-  -- items; a newly trained weapon skill or Dual Wield also looks at the bags again.
-  if event == "SKILL_LINES_CHANGED" then G.ForgetBlocked(); return end
-  if event == "LEARNED_SPELL_IN_TAB" then G.ForgetBlocked() end
+  -- Weapon skill rises every few hits (SKILL_LINES_CHANGED each time): only a new skill line (a
+  -- trained weapon, a profession) changes what you can use, so only that clears the answers and
+  -- looks at the bags again. So does a new spell (Dual Wield); a reputation gain can unblock items.
+  if event == "SKILL_LINES_CHANGED" then
+    local n = GetNumSkillLines and GetNumSkillLines() or 0
+    if n == skillLines then return end
+    local first = skillLines == nil
+    skillLines = n
+    if first then return end
+    G.ForgetBlocked()
+  elseif event == "LEARNED_SPELL_IN_TAB" then G.ForgetBlocked()
+  elseif event == "UPDATE_FACTION" then G.ForgetBlocked(true); return end
   if event == "PLAYER_EQUIPMENT_CHANGED" then wipe(announced) end
   if pending then return end
   pending = true

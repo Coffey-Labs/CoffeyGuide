@@ -58,14 +58,14 @@ end
 
 -- A plan row as a headline and a second line. Accept and turn-in rows: the verb and quest, then
 -- who and the note. Other rows: the text up to the first semicolon, then the rest.
-local function Split(s)
+local function Split(s, isNow)
   local name = s.quest and s.quest[1]
   local tag = s.quest and s.act ~= "turnin" and ns.QuestTagText(s.quest[2]) or ""
   if (s.act == "accept" or s.act == "turnin") and name then
     local head = (s.act == "accept" and "Accept " or "Turn in ") .. Gold(name) .. tag
     local who = s.npc and ((s.act == "accept" and "From " or "At ") .. s.npc) or nil
     if s.act == "turnin" then
-      if ns.TurninReady(s) then head = head .. "  " .. ns.C("good") .. "ready|r" end
+      if not isNow and ns.TurninReady(s) then head = head .. "  " .. ns.C("good") .. "ready|r" end
       -- The zone, when it's not the one you're in ("At Orgnil Soulscar, Orgrimmar").
       local wps = ns.SubWaypoints(s)
       local _, _, zone = ns.WaypointDirection(wps and wps[1])
@@ -603,7 +603,8 @@ local function BuildHeadsUp()
     if not (self.tipTitle and GameTooltip) then return end
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:SetText(self.tipTitle, 1, 0.82, 0)
-    for _, l in ipairs(self.tipLines or {}) do GameTooltip:AddLine(l, 0.85, 0.85, 0.85, true) end
+    local lines = type(self.tipLines) == "function" and self.tipLines() or self.tipLines
+    for _, l in ipairs(lines or {}) do GameTooltip:AddLine(l, 0.85, 0.85, 0.85, true) end
     GameTooltip:Show()
   end)
   h:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -854,7 +855,7 @@ local function NowContent(step, idx, cur)
   local plan, now, near = ns.NowRow(step)
   if plan and now then
     local s = plan[now]
-    local head, sub = Split(s)
+    local head, sub = Split(s, true)
     local id = s.quest and s.quest[2]
     local c = {
       s = s, i = now, plan = plan, near = near, head = head, sub = sub,
@@ -926,9 +927,18 @@ local function ThenRows(step, c, max)
   return out
 end
 
--- A quest that's complete in your log but isn't handed in at this stop (another step of the
--- route turns it in, or it's off the route): the closest one with a known turn-in, how many
--- more there are, and where it goes. Ones you hid with right-click are left out.
+-- A quest that's ready in your log that the route won't bring you back to: its turn-in is at a
+-- step behind this one, or off the route (Questie knows where). A turn-in at this or a later
+-- step is the plan working as written, so it's left to the plan. Returns the closest one, where
+-- it goes and how many more there are. Ones you hid with right-click are left out.
+local stepIndex, stepIndexFor = {}, nil
+local function RouteIndex(st)
+  if stepIndexFor ~= ns.route then
+    stepIndex, stepIndexFor = {}, ns.route
+    for i, s in ipairs(ns.route) do stepIndex[s] = i end
+  end
+  return stepIndex[st]
+end
 ns.On("QuestTurnedIn", function(id) if id and ns.char and ns.char.readyHide then ns.char.readyHide[id] = nil end end)
 local function ReadyElsewhere(step)
   local here = {}
@@ -938,10 +948,12 @@ local function ReadyElsewhere(step)
   for _, q in ipairs(step.quests or {}) do if type(q) == "table" and q[2] then here[q[2]] = true end end
   local hide, skip = ns.char.readyHide or {}, ns.char.skipQuest or {}
   local best, bestD, bestT, count = nil, nil, nil, 0
-  for id in pairs(ns.logComplete) do
-    if not here[id] and not hide[id] and not skip[id] and ns.logIDs[id] then
+  local at = RouteIndex(step) or 0
+  for id in pairs(ns.logIDs) do
+    if not here[id] and not hide[id] and not skip[id] and ns.QuestReady(id) then
       local t = ns.TurninFor(id)
-      if t and t.wp then
+      local later = t and t.step and (RouteIndex(t.step) or 0) >= at
+      if t and t.wp and not later then
         count = count + 1
         local d = ns.WaypointDirection(t.wp) or math.huge
         if not best or d < bestD or (d == bestD and id < best) then best, bestD, bestT = id, d, t end
@@ -986,12 +998,15 @@ local function HeadsUp(step)
   if rid then
     local title = ns.logIDs[rid]
     title = type(title) == "string" and title or "Quest"
-    local where = ns.DirectionText(rt.wp)
-    local cur = ns.route[ns.CurrentIndex()]
-    local tip = { (rt.npc and ("Turn it in at " .. rt.npc) or "Turn it in") .. (where and (", " .. where) or "") .. "." }
-    if rt.step and rt.step ~= cur then tip[#tip + 1] = "The guide hands it in at: " .. (rt.step.title or "a later step") .. "." end
-    if not rt.step then tip[#tip + 1] = "It isn't on the guide's route; the location comes from Questie." end
-    tip[#tip + 1] = "Map sets the arrow. Right-click to stop reminding you about this quest."
+    -- Worked out on hover, so the distance is current.
+    local function tip()
+      local where = ns.DirectionText(rt.wp)
+      local out = { (rt.npc and ("Turn it in at " .. rt.npc) or "Turn it in") .. (where and (", " .. where) or "") .. "." }
+      if rt.step then out[#out + 1] = "The route handed it in at " .. (rt.step.title or "an earlier step") .. ", which is behind you." end
+      if not rt.step then out[#out + 1] = "It isn't on the guide's route; the location comes from Questie." end
+      out[#out + 1] = "Map sets the arrow. Right-click to stop reminding you about this quest."
+      return out
+    end
     return { icon = ns.ACT_ICONS.turnin,
       text = ns.C("good") .. "Ready:|r " .. Gold(title) .. (rt.npc and ("  |cffaaaaaa" .. rt.npc .. "|r") or "")
         .. (rmore > 0 and ("  |cff808080+" .. rmore .. " more|r") or ""),
@@ -1046,7 +1061,7 @@ local function RefreshCompact(step, idx, cur, c, zf, banner, look)
   elseif c.s and ns.TurninReady(c.s) then
     local wps = ns.SubWaypoints(c.s)
     local dist, word = ns.WaypointDirection(wps and wps[1])
-    text = text .. "  " .. ns.C("good") .. "ready" .. (dist and ("  %d yd %s"):format(dist, SHORT[word] or "") or "") .. "|r"
+    text = text .. "  " .. ns.C("good") .. "ready" .. (dist and (dist < 15 and " · here" or ("  %d yd %s"):format(dist, SHORT[word] or "")) or "") .. "|r"
   end
   if idx ~= cur then text = text .. "  " .. ns.C("info") .. "(viewing)|r" end
   frame.action:ClearAllPoints()

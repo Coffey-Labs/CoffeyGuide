@@ -829,10 +829,19 @@ end
 assert(tiRow, "a turn-in row with a location on the route")
 local id = tiRow.quest[2]
 assert(ns.TurninReady(tiRow) == nil, "not in the log: no ready state")
+OBJECTIVES[id] = { { text = "Thing: 0/1", finished = false, numFulfilled = 0, numRequired = 1 } }
 questLog = { { tiRow.quest[1], id } }; fire("QUEST_LOG_UPDATE")
 assert(ns.TurninReady(tiRow) == false, "in the log, objectives open")
+OBJECTIVES[id] = nil
 questLog = { { tiRow.quest[1], id, true } }; fire("QUEST_LOG_UPDATE")
 assert(ns.TurninReady(tiRow) == true, "complete in the log: ready")
+questLog = { { tiRow.quest[1], id } }; fire("QUEST_LOG_UPDATE")
+assert(ns.TurninReady(tiRow) == true, "no objectives at all (a delivery quest): ready")
+OBJECTIVES[id] = { { text = "Thing: 0/1", finished = false, numFulfilled = 0, numRequired = 1 } }
+fire("QUEST_LOG_UPDATE")
+assert(ns.TurninReady(tiRow) == false, "objectives open: not ready")
+OBJECTIVES[id] = nil
+questLog = { { tiRow.quest[1], id, true } }; fire("QUEST_LOG_UPDATE")
 local t = ns.TurninFor(id)
 assert(t and t.wp and t.wp[1] == tiRow.wp[1] and t.step == tiStep, "the guide's own turn-in row gives the place")
 PLAYER_POS = { tiRow.wp[1], tiRow.wp[2] / 100, tiRow.wp[3] / 100 + 0.2 }
@@ -863,8 +872,17 @@ ns.LogPressure = function() end; ns.PendingTalent = function() end
 ns.UnspentTalentPoints = function() return 0 end; ns.StillOpen = function() return {} end
 ns.SetView(nil)
 local cur = ns.CurrentIndex()
-local other
-for i = 1, #ns.route do
+-- (Only a turn-in at a step behind this one counts; one later on the route is the plan's job.)
+local other, laterOne
+for i = cur + 1, #ns.route do
+  for _, s in ipairs(ns.PlanFor(ns.route[i]) or {}) do
+    local q = s.act == "turnin" and s.quest and s.quest[2]
+    local t = q and ns.TurninFor(q)
+    if t and t.wp and t.step == ns.route[i] then laterOne = s; break end
+  end
+  if laterOne then break end
+end
+for i = 1, cur - 1 do
   if i ~= cur then
     for _, s in ipairs(ns.PlanFor(ns.route[i]) or {}) do
       local q = s.act == "turnin" and s.quest and s.quest[2]
@@ -876,6 +894,15 @@ for i = 1, #ns.route do
     end
   end
   if other then break end
+end
+if laterOne and trk and trk.heads then
+  ns.SetView(nil)
+  questLog = { { laterOne.quest[1], laterOne.quest[2], true } }; fire("QUEST_LOG_UPDATE")
+  if ns.CurrentIndex() == cur then
+    ns.Fire("Refresh")
+    assert(not (trk.heads._shown and (trk.heads.text._text or ""):find("Ready:")), "a turn-in later on the route gets no heads-up")
+  end
+  questLog = {}; fire("QUEST_LOG_UPDATE")
 end
 if other and trk and trk.heads then
   ns.SetView(nil)

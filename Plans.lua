@@ -436,7 +436,18 @@ function ns.WaypointDirection(wp)
   if not (wp and wp[1] and wp[2] and wp[3]) then return nil end
   local zone
   local pmap = HBD and HBD.GetPlayerZone and HBD:GetPlayerZone()
-  if pmap ~= wp[1] then zone = MapName(wp[1]) end
+  -- Name the zone only when you're somewhere else. Not before the game knows where you are,
+  -- and a cave or building inside the zone (a child map of it) counts as being there.
+  if pmap and pmap ~= wp[1] then
+    local m, inside = pmap, false
+    for _ = 1, 4 do
+      local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(m)
+      m = info and info.parentMapID
+      if not m or m == 0 then break end
+      if m == wp[1] then inside = true; break end
+    end
+    if not inside then zone = MapName(wp[1]) end
+  end
   if not HBD then return nil, nil, zone end
   local px, py, pinst = HBD:GetPlayerWorldPosition()
   local tx, ty, tinst = HBD:GetWorldCoordinatesFromZone(wp[2] / 100, wp[3] / 100, wp[1])
@@ -456,12 +467,21 @@ function ns.DirectionText(wp)
   return zone and ("in " .. zone) or where
 end
 
--- A turn-in row whose quest is complete in the log (true), still being worked on (false), or
--- not in the log at all (nil).
+-- A quest in the log that can be handed in: the log says complete, or it has no objectives at
+-- all (a delivery or "go talk to" quest, which the log may not flag as complete).
+function ns.QuestReady(id)
+  if not (id and ns.logIDs[id]) then return false end
+  if ns.logComplete[id] then return true end
+  local objs = ns.logObjectives[id]
+  return objs ~= nil and #objs == 0
+end
+
+-- A turn-in row whose quest is ready in the log (true), still being worked on (false), or not
+-- in the log at all (nil).
 function ns.TurninReady(s)
   local id = s and s.act == "turnin" and QuestID(s)
   if not id or not ns.logIDs[id] then return nil end
-  return ns.logComplete[id] and true or false
+  return ns.QuestReady(id)
 end
 
 ---------------------------------------------------------------------------
@@ -790,7 +810,7 @@ local function NearbyTurnin(step, plan, first)
   for i = first + 1, #plan do
     local s = plan[i]
     local id = s.act == "turnin" and QuestID(s)
-    if id and ns.logComplete[id] and not ns.SubDone(step, s) then
+    if id and ns.QuestReady(id) and not ns.SubDone(step, s) then
       local key = step.id .. ":" .. s._i
       local d = RowDistance(s)
       if d and d > AWAY then snoozed[key] = nil end

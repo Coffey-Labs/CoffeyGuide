@@ -175,7 +175,8 @@ function render.questlog(list)
     local wp = t and t.wp
     local sub = table.concat(objs, "\n")
     if q.complete then
-      local where = wp and ns.DirectionText(wp)
+      local zone = wp and select(3, ns.WaypointDirection(wp))
+      local where = zone and ("in " .. zone)
       sub = ns.C("good") .. "Ready to turn in|r"
         .. ((t and t.npc) and ("  |cffcccccc" .. t.npc .. (where and (", " .. where) or "") .. "|r") or "")
       local cur = ns.route[ns.CurrentIndex()]
