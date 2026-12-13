@@ -1360,6 +1360,16 @@ end
 -- Context: instances, combat, mouseover
 ---------------------------------------------------------------------------
 local inCombat = false
+-- The mouse is over the tracker or something docked to it (the arrow, the quest list).
+local function Hovered()
+  if frame.IsMouseOver and frame:IsMouseOver() then return true end
+  for _, name in ipairs({ "CoffeyGuideArrow", "CoffeyGuideQuestList" }) do
+    local f = _G[name]
+    if f and f:GetParent() == frame and f:IsShown() and f.IsMouseOver and f:IsMouseOver() then return true end
+  end
+  return false
+end
+
 local function ApplyContext()
   if not frame then return end
   local db = ns.db
@@ -1372,7 +1382,7 @@ local function ApplyContext()
   if wasCompact ~= context.compact then Refresh() end
   local alpha = 1
   if inCombat and db.combatFade then alpha = 0.35
-  elseif db.mouseoverFade and not (frame.IsMouseOver and frame:IsMouseOver()) then alpha = 0.4 end
+  elseif db.mouseoverFade and not Hovered() then alpha = 0.4 end
   frame:SetAlpha(alpha)
 end
 

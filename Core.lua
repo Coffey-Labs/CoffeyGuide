@@ -892,7 +892,8 @@ end
 ---------------------------------------------------------------------------
 SLASH_COFFEYGUIDE1, SLASH_COFFEYGUIDE2 = "/cguide", "/coffeyguide"
 SlashCmdList.COFFEYGUIDE = function(msg)
-  msg = ns.Trim((msg or ""):lower())
+  local raw = ns.Trim(msg or "")
+  msg = raw:lower()
   local tabs = { guide = "route", route = "route", quests = "questlog", log = "questlog", talents = "talents", talent = "talents", spec = "spec",
                  gear = "gear", bis = "gear", prof = "professions", profs = "professions", professions = "professions",
                  gold = "extras", extras = "extras", dungeons = "dungeons", settings = "settings", options = "settings" }
@@ -904,7 +905,7 @@ SlashCmdList.COFFEYGUIDE = function(msg)
   elseif msg == "prev" then ns.SetView(ns.ViewIndex() - 1)
   elseif msg == "sync" then ns.SyncHistory(true)
   elseif msg == "wp" or msg == "way" then ns.Fire("WaypointCurrent", true)
-  elseif msg:match("^way%s") then ns.Waypoints.Way((msg:gsub("^way%s*", "")))
+  elseif msg:match("^way%s") then ns.Waypoints.Way((raw:gsub("^%a+%s*", "")))
   elseif msg == "list" or msg == "questlist" then ns.Fire("ToggleQuestList")
   elseif msg == "reset" then
     ns.ResetProgress()

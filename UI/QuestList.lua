@@ -118,9 +118,13 @@ function L.Arrow(id, title)
 end
 
 local function LinkQuest(id)
-  local i = LogIndex(id)
-  local link = i and GetQuestLink and GetQuestLink(i)
-  if not link and GetQuestLink then link = GetQuestLink(id) end
+  -- Newer clients take the quest ID, older ones the log index: ID first (a real quest ID is
+  -- never a valid log index, while a small log index could be some other quest's ID).
+  local link = GetQuestLink and GetQuestLink(id)
+  if not link then
+    local i = LogIndex(id)
+    link = i and GetQuestLink and GetQuestLink(i)
+  end
   if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
 end
 
@@ -178,9 +182,11 @@ end
 -- Frame
 ---------------------------------------------------------------------------
 local function Tracker() return _G.CoffeyGuideTracker end
+-- Docked: a child of the tracker, so it hides (hidden tracker, raid, battleground), fades and
+-- scales with it. Floating: shown on its own, where you dragged it.
 local function Docked()
   local t = Tracker()
-  return ns.db.questListDock ~= false and t and t:IsShown() and t or nil
+  return ns.db.questListDock ~= false and t or nil
 end
 
 local function Undock()
@@ -200,11 +206,13 @@ function L.Place()
   if t then
     frame:SetParent(t)
     frame:SetScale(1)
+    frame:SetClampedToScreen(false) -- near the screen's bottom it runs off rather than over the tracker
     frame:SetWidth(t:GetWidth())
     frame:SetPoint("TOPLEFT", t, "BOTTOMLEFT", 0, -6)
   else
     frame:SetParent(UIParent)
     frame:SetScale(ns.db.scale or 1)
+    frame:SetClampedToScreen(true)
     frame:SetWidth((t and t:GetWidth()) or 340)
     local p = ns.db.questListPos
     if p then frame:SetPoint(p[1], UIParent, p[2], p[3], p[4])
@@ -301,28 +309,37 @@ local function Create()
   frame.more = UI.Text(frame, "GameFontDisableSmall")
   frame:EnableMouseWheel(true)
   frame:SetScript("OnMouseWheel", function(_, delta)
+    if ns.char.qlFolded then return end
+    if delta < 0 and not L.overflow then return end -- nothing more below
     offset = math.max(0, offset - delta * 3)
     L.Refresh()
   end)
 end
 
--- The game's own quest watch list, hidden while ours shows (a setting).
-local watchHooked = false
+-- The game's own quest watch list, hidden while ours shows (a setting). Only our own hide is
+-- ever undone, so another addon that hides it keeps it hidden. Not touched in combat; fixed up
+-- when combat ends.
+local watchHooked, weHid = false, false
 local function GameWatch()
   return _G.QuestWatchFrame or _G.WatchFrame
 end
 function L.UpdateGameWatch()
   local w = GameWatch()
   if not w then return end
-  local hide = ns.db.questList and ns.db.hideQuestWatch and frame and frame:IsShown()
+  local function ours() return ns.db.questList and ns.db.hideQuestWatch and frame and frame:IsVisible() end
   if not watchHooked then
     watchHooked = true
     hooksecurefunc(w, "Show", function(self)
-      if ns.db.questList and ns.db.hideQuestWatch and frame and frame:IsShown() and not InCombatLockdown() then self:Hide() end
+      if ours() and not InCombatLockdown() then weHid = true; self:Hide() end
     end)
   end
   if InCombatLockdown() then return end
-  if hide then w:Hide() elseif not w:IsShown() and (GetNumQuestWatches and GetNumQuestWatches() or 0) > 0 then w:Show() end
+  if ours() then
+    if w:IsShown() then weHid = true; w:Hide() end
+  elseif weHid then
+    weHid = false
+    if (GetNumQuestWatches and GetNumQuestWatches() or 0) > 0 then w:Show() end
+  end
 end
 
 function L.Refresh()
@@ -333,7 +350,6 @@ function L.Refresh()
   end
   if frame:GetParent() ~= (Docked() or UIParent) then L.Place() end
   local n, max = ns.LogCount and ns.LogCount() or 0, ns.LogMax and ns.LogMax() or 20
-  lines = L.Lines()
   local ready = 0
   for id in pairs(ns.logIDs) do if ns.QuestReady(id) then ready = ready + 1 end end
   frame.title:SetText(UI.AccentHex() .. "QUESTS|r" .. (ns.char.qlFolded and "  |cff808080(folded)|r" or ""))
@@ -348,6 +364,7 @@ function L.Refresh()
     return
   end
   frame.body:Show()
+  lines = L.Lines()
   if offset > #lines - 1 then offset = math.max(0, #lines - 1) end
   local y, shown, i = 0, 0, offset + 1
   while lines[i] do
@@ -367,6 +384,7 @@ function L.Refresh()
     i = i + 1
   end
   local hidden = #lines - (offset + shown)
+  L.overflow = hidden > 0
   if hidden > 0 or offset > 0 then
     frame.more:SetText(("|cff808080%s%s|r"):format(offset > 0 and ("\226\150\178 " .. offset .. " above  ") or "",
       hidden > 0 and ("\226\150\188 " .. hidden .. " more (scroll)") or ""))
@@ -388,14 +406,22 @@ local function HookTracker()
   local t = Tracker()
   if hooked or not t then return end
   hooked = true
-  local function again() L.Place(); L.Refresh() end
-  t:HookScript("OnShow", again)
-  t:HookScript("OnHide", again)
+  -- The game's watch list comes back while ours is hidden with the tracker, and goes again.
+  t:HookScript("OnShow", function() L.Refresh() end)
+  t:HookScript("OnHide", function() L.UpdateGameWatch() end)
 end
+
+local regen = CreateFrame("Frame")
+regen:RegisterEvent("PLAYER_REGEN_ENABLED")
+regen:SetScript("OnEvent", function() if ns.db then L.UpdateGameWatch() end end)
 
 ns.On("Login", function() Create(); L.Place() end)
 ns.On("Refresh", function() HookTracker(); L.Refresh() end)
-ns.On("SettingsChanged", function() L.Place(); L.Refresh() end)
+ns.On("SettingsChanged", function()
+  -- After the tracker has applied its new size and scale.
+  local function again() L.Place(); L.Refresh() end
+  if C_Timer and C_Timer.After then C_Timer.After(0, again) else again() end
+end)
 ns.On("ToggleQuestList", function()
   ns.db.questList = not ns.db.questList
   L.Refresh()

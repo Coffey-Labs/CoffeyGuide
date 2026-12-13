@@ -13,6 +13,7 @@ local pinPool, activePins = {}, {}
 local targets = {}      -- current list of { map, x, y, label }
 local targetIndex = 1
 local shownID           -- id of what the arrow points at now
+local shownStep         -- and the target table it was set from
 local autoID            -- the last objective the guide pointed at by itself
 
 local ART = "Interface\\AddOns\\" .. ADDON .. "\\Art\\Arrow\\"
@@ -59,7 +60,7 @@ function W.Set(step, announce)
   ClearPins()
   wipe(targets)
   targetIndex = 1
-  shownID = step and step.id
+  shownID, shownStep = step and step.id, step
   if not step or not step.wp then W.UpdateArrowVisibility(); return end
 
   for i, wp in ipairs(step.wp) do
@@ -130,11 +131,12 @@ W.Colors = Colors
 local function Tracker() return _G.CoffeyGuideTracker end
 local function Docked()
   local t = Tracker()
-  return ns.db.arrowDock ~= false and t and t:IsShown() and t or nil
+  return ns.db.arrowDock ~= false and t or nil
 end
 
 -- Docked: beside the tracker (on the side with more room), as its child, so it fades, scales
--- and hides with it. Floating: where you dragged it, or top center.
+-- and hides with it (hidden tracker, raid, battleground). Floating: where you dragged it, or
+-- top center, shown on its own.
 function W.Place()
   if not arrow then return end
   arrow:ClearAllPoints()
@@ -142,14 +144,17 @@ function W.Place()
   if t then
     arrow:SetParent(t)
     arrow:SetScale(1)
+    arrow:SetClampedToScreen(false)
     local ratio = (t:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
     local roomLeft = (t:GetLeft() or 0) * ratio
     local roomRight = (UIParent:GetWidth() or 0) - (t:GetRight() or 0) * ratio
-    if roomLeft >= roomRight then arrow:SetPoint("TOPRIGHT", t, "TOPLEFT", -6, -8)
-    else arrow:SetPoint("TOPLEFT", t, "TOPRIGHT", 6, -8) end
+    -- (The label is wider than the arrow: leave room so it doesn't run onto the tracker.)
+    if roomLeft >= roomRight then arrow:SetPoint("TOPRIGHT", t, "TOPLEFT", -20, -8)
+    else arrow:SetPoint("TOPLEFT", t, "TOPRIGHT", 20, -8) end
   else
     arrow:SetParent(UIParent)
     arrow:SetScale(ns.db.scale or 1)
+    arrow:SetClampedToScreen(true)
     local p = ns.db.arrowPos
     if p then arrow:SetPoint(p[1], UIParent, p[2], p[3], p[4]) else arrow:SetPoint("TOP", UIParent, "TOP", 0, -120) end
   end
@@ -157,14 +162,13 @@ function W.Place()
   W.UpdateArrowVisibility()
 end
 
--- Follow the tracker: re-dock when it shows or moves, float when it's hidden.
+-- Follow the tracker: pick the side again when it shows or moves.
 local hooked = false
 local function HookTracker()
   local t = Tracker()
   if hooked or not t then return end
   hooked = true
   t:HookScript("OnShow", W.Place)
-  t:HookScript("OnHide", W.Place)
   t:HookScript("OnDragStop", W.Place)
 end
 
@@ -216,7 +220,7 @@ local function CreateArrow()
   arrow.label = arrow:CreateFontString(nil, "OVERLAY")
   arrow.label:SetFontObject(ns.UI and ns.UI.Font("GameFontNormalSmall") or "GameFontNormalSmall")
   arrow.label:SetPoint("TOP", arrow.body, "BOTTOM", 0, 2)
-  arrow.label:SetWidth(150); arrow.label:SetWordWrap(false)
+  arrow.label:SetWidth(110); arrow.label:SetWordWrap(false)
   arrow.dist = arrow:CreateFontString(nil, "OVERLAY")
   arrow.dist:SetFontObject(ns.UI and ns.UI.Font("GameFontHighlightSmall") or "GameFontHighlightSmall")
   arrow.dist:SetPoint("TOP", arrow.label, "BOTTOM", 0, -1)
@@ -238,8 +242,8 @@ local function CreateArrow()
       GameTooltip:AddLine(("%s (%.1f, %.1f)"):format(MapName(t.map) or "?", t.x * 100, t.y * 100), 1, 1, 1)
       if #targets > 1 then GameTooltip:AddLine(("Point %d of %d"):format(targetIndex, #targets), 0.7, 0.7, 0.7) end
     end
-    GameTooltip:AddLine("Click: show the tracker. Right-click: " .. (Docked() and "let the arrow float" or "dock it to the tracker")
-      .. ". Drag: move it.", 0.6, 0.6, 0.6, true)
+    GameTooltip:AddLine("Click: show the tracker. Right-click: " .. (Docked() and "let the arrow float (it then shows without the tracker)"
+      or "dock it to the tracker") .. ". Drag: move it.", 0.6, 0.6, 0.6, true)
     GameTooltip:Show()
   end)
   arrow:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -258,6 +262,7 @@ local function CreateArrow()
 
   -- Closing speed (yards per second toward the target), smoothed, for the ETA.
   local lastDist, lastT, speed, speedFor
+  local arrivedAt -- when you reached a waypoint you set yourself
   local acc, clock = 0, 0
   arrow:SetScript("OnUpdate", function(self, elapsed)
     acc = acc + elapsed; clock = clock + elapsed
@@ -277,12 +282,16 @@ local function CreateArrow()
       -- Another continent, or no position (an instance): a dim arrow and where it is.
       ShowArrow(true); Spin(0)
       self.body:SetVertexColor(Mix(c.metalLo, c.metal, 0.4)); self.glow:SetAlpha(0)
-      Texts(label, tx and MapName(t.map) and ("in " .. MapName(t.map)) or "")
+      if t.zoneName == nil then t.zoneName = MapName(t.map) or false end
+      Texts(label, tx and t.zoneName and ("in " .. t.zoneName) or "")
       lastDist = nil
       return
     end
     if dist < NEXT_POINT and targets[targetIndex + 1] then targetIndex = targetIndex + 1; lastDist = nil; return end
     if dist < ARRIVED then
+      if W.Manual() and not arrivedAt then arrivedAt = clock end
+      -- A waypoint you set yourself is done once you're there (after a moment to see it).
+      if arrivedAt and clock - arrivedAt > 3 then arrivedAt = nil; W.Resume(); return end
       ShowArrow(false)
       local pulse = ns.db.motion == "off" and 1 or (0.7 + 0.3 * math.sin(clock * 5))
       self.ring:SetAlpha(pulse)
@@ -290,6 +299,7 @@ local function CreateArrow()
       lastDist = nil
       return
     end
+    arrivedAt = nil
     ShowArrow(true)
     local rot = angle - facing
     Spin(rot)
@@ -305,7 +315,7 @@ local function CreateArrow()
     self.glow:SetAlpha(halo)
     self.shine:SetAlpha(0.4 + 0.6 * f)
     -- ETA from how fast the distance is shrinking.
-    if speedFor ~= t then speedFor, speed = t, nil end
+    if speedFor ~= t then speedFor, speed, lastDist = t, nil, nil end
     if lastDist and lastT then
       local v = (lastDist - dist) / math.max(dt, 0.01)
       speed = speed and (speed * 0.9 + v * 0.1) or v
@@ -371,7 +381,13 @@ ns.On("Login", function()
   CreateArrow()
   W.Place()
   -- Claim /way only when nothing else has (TomTom and others bring their own).
-  if not (SlashCmdList.TOMTOM_WAY or _G.SLASH_TOMTOM_WAY1) and not (hash_SlashCmdList and hash_SlashCmdList["/WAY"]) then
+  local taken = SlashCmdList.TOMTOM_WAY ~= nil
+  if not taken then
+    for k, v in pairs(_G) do
+      if type(v) == "string" and type(k) == "string" and k:find("^SLASH_") and v:lower() == "/way" then taken = true; break end
+    end
+  end
+  if not taken then
     SLASH_COFFEYGUIDEWAY1 = "/way"
     SlashCmdList.COFFEYGUIDEWAY = W.Way
   end
@@ -391,12 +407,49 @@ local function CurrentTarget()
   return step
 end
 
--- The guide moves the arrow when its objective changes. A waypoint you set yourself (Map,
--- a quest in the list, /way) stays until then.
+-- Is the arrow on a waypoint you set yourself (Map, the quest list, a map pin, /way)?
+function W.Manual() return shownID ~= nil and shownID ~= autoID end
+
+-- Back to the guide's own objective (or nothing, with automatic waypoints off).
+function W.Resume()
+  autoID = nil
+  if ns.db.autoWaypoint then
+    local target = CurrentTarget()
+    autoID = target and target.id
+    W.Set(target, false)
+  else
+    W.Set(nil)
+  end
+end
+
+-- A waypoint you set for a quest goes stale when the quest leaves the log (handed in,
+-- abandoned) or becomes ready (the objective area is no longer where to go).
+local manualReady
+local function QuestOf(id)
+  if type(id) ~= "string" then return nil end
+  return tonumber(id:match("^ql:(%d+)$") or id:match("^ready:(%d+)$") or id:match("^pin:%a+:(%d+):"))
+end
+local function StaleManual()
+  local qid = QuestOf(shownID)
+  if not qid then return false end
+  if not ns.logIDs[qid] then return true end
+  local ready = ns.QuestReady(qid)
+  if manualReady == nil or manualReady[1] ~= shownID then manualReady = { shownID, ready }; return false end
+  if manualReady[2] ~= ready then
+    manualReady = nil
+    if ready and ns.QuestList then ns.QuestList.Arrow(qid, ns.logIDs[qid]); return false end
+    return true
+  end
+  return false
+end
+
+-- The guide moves the arrow when its objective changes. A waypoint you set yourself stays
+-- until then, until you reach it, or until its quest moves on.
 ns.On("Refresh", function()
   HookTracker()
   if arrow and arrow.colors ~= Colors() then Paint() end -- a talent point can change the look
   if arrow and arrow:GetParent() ~= (Docked() or UIParent) then W.Place() end
+  if W.Manual() and StaleManual() then W.Resume(); return end
   if not ns.db.autoWaypoint then return end
   local target = CurrentTarget()
   if target and target.id ~= autoID then autoID = target.id; W.Set(target, false) end
@@ -412,9 +465,17 @@ ns.On("WaypointCurrent", function(announce)
   local target = CurrentTarget()
   if target then autoID = target.id; W.Set(target, announce ~= false) end
 end)
+-- Settings: redraw what's shown (pins on or off, the arrow's look), keeping a waypoint you set
+-- yourself. The tracker may change size or scale in the same change: place the arrow after it.
 ns.On("SettingsChanged", function()
-  local target = CurrentTarget()
-  autoID = target and target.id
-  W.Set(target, false)
-  Paint(); W.Place()
+  if W.Manual() then W.Set(shownStep, false)
+  elseif ns.db.autoWaypoint then
+    local target = CurrentTarget()
+    autoID = target and target.id
+    W.Set(target, false)
+  else
+    W.Set(nil)
+  end
+  Paint()
+  if C_Timer and C_Timer.After then C_Timer.After(0, W.Place) else W.Place() end
 end)

@@ -981,7 +981,7 @@ assert(ns.db.arrowDock == false and arrowF:GetParent() == UIParent, "right-click
 arrowF._scripts.OnClick(arrowF, "RightButton")
 assert(ns.db.arrowDock == true and arrowF:GetParent() == trackerF, "right-click again: docked")
 trackerF:Hide(); ns.Waypoints.Place()
-assert(arrowF:GetParent() == UIParent, "tracker hidden: the arrow floats rather than vanishing")
+assert(arrowF:GetParent() == trackerF, "docked: it stays with the tracker, so it hides with it")
 trackerF:Show(); ns.Waypoints.Place()
 -- Pointing: distance while walking, Arrived on the spot.
 local t0 = ns.Waypoints.Target()
@@ -1005,6 +1005,15 @@ local wt = ns.Waypoints.Target()
 assert(wt and wt.label == "Test spot" and wt.map == 1411 and math.abs(wt.x - 0.521) < 1e-6, "/way x y note")
 ns.Fire("Refresh"); questLog = {}; fire("QUEST_LOG_UPDATE")
 assert(ns.Waypoints.Target() and ns.Waypoints.Target().label == "Test spot", "a waypoint you set stays across refreshes")
+ns.db.pins = not ns.db.pins; ns.Fire("SettingsChanged"); ns.db.pins = not ns.db.pins
+assert(ns.Waypoints.Target() and ns.Waypoints.Target().label == "Test spot", "a settings change keeps a waypoint you set")
+-- Reaching it: after a moment the arrow goes back to the guide's objective.
+GetPlayerFacing = function() return 0 end
+PLAYER_POS = { 1411, 0.521, 0.438 }
+arrowF._scripts.OnUpdate(arrowF, 0.05); arrowF._scripts.OnUpdate(arrowF, 4)
+assert(not (ns.Waypoints.Target() and ns.Waypoints.Target().label == "Test spot"), "a /way point clears once you're there")
+PLAYER_POS = { 1411, 0.5, 0.5 }
+SlashCmdList.COFFEYGUIDEWAY("52.1 43.8 Test spot")
 SlashCmdList.COFFEYGUIDEWAY("clear")
 assert(ns.Waypoints.Target() == nil, "/way clear")
 assert(not ns.Waypoints.Way("north please"), "/way without numbers explains itself")
@@ -1056,6 +1065,12 @@ if qRows.id then
   assert(ready, "a ready quest says so in the list")
   wp = ns.QuestList.Target(id)
   assert(wp and wp[2] == rows.turnin.wp[2], "ready: the arrow goes to the turn-in")
+  -- An arrow you set for a quest follows it: off once the quest leaves the log.
+  ns.QuestList.Arrow(id, rows.turnin.quest[1])
+  assert(ns.Waypoints.Manual(), "the quest list's arrow is yours")
+  questLog = {}; fire("QUEST_LOG_UPDATE")
+  assert(not ns.Waypoints.Manual(), "handed in: the arrow goes back to the guide")
+  questLog = { { rows.turnin.quest[1], id, true } }; fire("QUEST_LOG_UPDATE")
   kinds = {}
   for _, sp in ipairs(ns.QuestMap.Specs()) do if sp.id == id then kinds[sp.kind] = sp end end
   assert(kinds.turnin and kinds.turnin.ready and not kinds.area, "ready: a gold ?, no objective ring")
