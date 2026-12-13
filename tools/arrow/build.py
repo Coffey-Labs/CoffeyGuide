@@ -134,18 +134,43 @@ def area(size=64):
     return mask_to_rgba(m.resize((size, size), Image.LANCZOS))
 
 
+def dot(size=32):
+    """One spawn on the map: a white disc (tinted in game) with a dark rim, readable on any map."""
+    big = SS * size
+    m = Image.new("L", (big, big), 0)
+    g = Image.new("L", (big, big), 0)
+    pad = 3 * SS
+    ImageDraw.Draw(m).ellipse((pad, pad, big - pad, big - pad), fill=255)
+    rim = 4 * SS
+    ImageDraw.Draw(g).ellipse((pad + rim, pad + rim, big - pad - rim, big - pad - rim), fill=255)
+    g = g.filter(ImageFilter.GaussianBlur(SS * 0.6))
+    return mask_to_rgba(m.resize((size, size), Image.LANCZOS), g.resize((size, size), Image.LANCZOS))
+
+
+def shade(size=128):
+    """Where to search: a soft-edged disc, a little stronger at its edge so the area reads."""
+    big = SS * size
+    m = Image.new("L", (big, big), 0)
+    d = ImageDraw.Draw(m)
+    pad = 10 * SS
+    d.ellipse((pad, pad, big - pad, big - pad), fill=150)
+    d.ellipse((pad, pad, big - pad, big - pad), outline=255, width=3 * SS)
+    m = m.filter(ImageFilter.GaussianBlur(3 * SS))
+    return mask_to_rgba(m.resize((size, size), Image.LANCZOS))
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     made = {
         "arrow_body": body(), "arrow_rim": rim(), "arrow_glow": glow(), "arrow_gem": gem(),
-        "arrow_shine": shine(), "arrow_ring": ring(), "pin_area": area(),
+        "arrow_shine": shine(), "arrow_ring": ring(), "pin_area": area(), "pin_dot": dot(), "pin_shade": shade(),
     }
     for name, img in made.items():
         write_tga(img, os.path.join(OUT, name + ".tga"))
     print("textures:", len(made), "->", os.path.relpath(OUT, ROOT))
     if "--preview" in sys.argv:
         # A contact sheet tinted like a Fire Mage look, for checking the art by eye.
-        sheet = Image.new("RGBA", (128 * 4, 128), (20, 16, 14, 255))
+        sheet = Image.new("RGBA", (128 * 6, 128), (20, 16, 14, 255))
         tint = {"arrow_glow": (232, 96, 63), "arrow_body": (255, 140, 60), "arrow_rim": (240, 220, 200),
                 "arrow_gem": (255, 200, 80), "arrow_shine": (255, 255, 255)}
         arrow = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
@@ -156,6 +181,10 @@ def main():
         sheet.alpha_composite(arrow.rotate(-40, resample=Image.BICUBIC), (128, 0))
         sheet.alpha_composite(ImageChops.multiply(made["arrow_ring"], Image.new("RGBA", (128, 128), (232, 96, 63, 255))), (256, 0))
         sheet.alpha_composite(ImageChops.multiply(made["pin_area"], Image.new("RGBA", (64, 64), (232, 96, 63, 255))), (416, 32))
+        sheet.alpha_composite(ImageChops.multiply(made["pin_shade"], Image.new("RGBA", (128, 128), (232, 96, 63, 110))), (512, 0))
+        for i, (x, y) in enumerate([(540, 40), (560, 70), (590, 50), (600, 85), (575, 30)]):
+            sheet.alpha_composite(ImageChops.multiply(made["pin_dot"].resize((14, 14), Image.LANCZOS), Image.new("RGBA", (14, 14), (255, 170, 90, 255))), (x, y))
+        sheet.alpha_composite(ImageChops.multiply(made["pin_dot"], Image.new("RGBA", (32, 32), (255, 170, 90, 255))), (680, 48))
         sheet.save(sys.argv[sys.argv.index("--preview") + 1])
 
 

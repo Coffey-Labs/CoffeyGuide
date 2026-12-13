@@ -30,6 +30,9 @@ uses that name and the `/fg` command.
 - **Quest pins** on the world map and minimap: ! where the stop you're on picks up quests,
   ? where quests in your log are handed in (gold when ready), and a ring over each
   objective you still need. Mob tooltips name the quest objective a mob counts for.
+- **Spawn dots** (with the QuestieDB addon enabled; Questie itself can stay off): a dot for
+  every spawn of the mobs, objects and item drops your open objectives need, a shaded area over
+  each group of them, and the nearest ones on the minimap. Click a dot for the arrow.
 - **Attunements and keys**: Onyxia's Lair for both factions, the Scholomance Skeleton Key,
   the City of Dalaran sewer key, the Shadowforge Key and the Seal of Ascension, step by step.
   Steps that fit your leveling (the Onyxia letters in the Burning Steppes, Skeletal Fragments
@@ -87,8 +90,10 @@ uses that name and the `/fg` command.
   or gold accent, and a colorblind-friendly palette.
 
 Coffey's Leveling Guide needs no other addons: the arrow, quest list and quest pins are its
-own. When Questie is installed it adds turn-in and pickup locations for quests that aren't
-on the guide's route; ForeverDungeonJournal adds dungeon notes. It never changes their
+own. With QuestieDB enabled it reads spawn locations from it at runtime (through QuestieDB's
+public API; none of its data is copied into this addon) for spawn dots and exact mob tooltips.
+When Questie is installed it adds turn-in and pickup locations for quests that aren't on the
+guide's route; ForeverDungeonJournal adds dungeon notes. It never changes their
 settings or frames.
 
 ## Install

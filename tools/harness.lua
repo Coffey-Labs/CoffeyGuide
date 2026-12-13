@@ -118,7 +118,25 @@ local HBD_MOCK = setmetatable({
     return a, math.sqrt(ex * ex + sy * sy)
   end,
 }, { __index = function() return function() end end })
-LibStub = setmetatable({}, { __call = function(_, name) if name == "HereBeDragons-2.0" then return HBD_MOCK end end })
+-- HereBeDragons-Pins stand-in: records what's on the maps in PIN_LOG.
+PIN_LOG = { world = {}, mini = {} }
+local function dropOwner(list, owner)
+  for i = #list, 1, -1 do if list[i].owner == owner then table.remove(list, i) end end
+end
+local PINS_MOCK = setmetatable({
+  AddWorldMapIconMap = function(_, owner, icon, map, x, y, flag)
+    PIN_LOG.world[#PIN_LOG.world + 1] = { owner = owner, icon = icon, map = map, x = x, y = y, flag = flag }
+  end,
+  AddMinimapIconMap = function(_, owner, icon, map, x, y)
+    PIN_LOG.mini[#PIN_LOG.mini + 1] = { owner = owner, icon = icon, map = map, x = x, y = y }
+  end,
+  RemoveAllWorldMapIcons = function(_, owner) dropOwner(PIN_LOG.world, owner) end,
+  RemoveAllMinimapIcons = function(_, owner) dropOwner(PIN_LOG.mini, owner) end,
+}, { __index = function() return function() end end })
+LibStub = setmetatable({}, { __call = function(_, name)
+  if name == "HereBeDragons-2.0" then return HBD_MOCK end
+  if name == "HereBeDragons-Pins-2.0" then return PINS_MOCK end
+end })
 
 function UnitRace() return P.race, P.raceFile, 5 end
 function UnitClass() return P.class:sub(1, 1) .. P.class:sub(2):lower(), P.class, 2 end
@@ -1106,6 +1124,61 @@ if qRows.id then
     ns.db.questList = true; ns.QuestList.Refresh()
     _G.ObjectiveTrackerFrame = nil
   end
+  -- Spawns from QuestieDB (a stand-in through its public API): a dot per spawn, a shaded area
+  -- per group, the nearest on the minimap; the creature's ID names the objective in its tooltip.
+  local function spawnPins()
+    local dots, shadesN, mini = 0, 0, 0
+    for _, p in ipairs(PIN_LOG.world) do
+      local inf = rawget(p.icon, "info")
+      if rawget(p.icon, "isShade") == true then shadesN = shadesN + 1
+      elseif type(inf) == "table" and inf.quest == id then dots = dots + 1; assert(p.flag == 0, "spawn pins only on the zone's own map") end
+    end
+    for _, p in ipairs(PIN_LOG.mini) do
+      local inf = rawget(p.icon, "info")
+      if type(inf) == "table" and inf.quest == id then mini = mini + 1 end
+    end
+    return dots, shadesN, mini
+  end
+  local qmap = obj.wp[1]
+  OBJECTIVES[id] = { { text = "Hexed Troll slain: 3/8", finished = false, numFulfilled = 3, numRequired = 8 } }
+  questLog = { { rows.turnin.quest[1], id } }; fire("QUEST_LOG_UPDATE")
+  assert(select(1, spawnPins()) == 0, "no QuestieDB: no spawn dots")
+  GetLibQuestieDB = function(contract, addon)
+    assert(contract == 6 and addon == "CoffeyGuide", "asks for contract 6 by our name")
+    return {
+      Quest = { objectives = function(q) if q == id then return { { { 7001, nil, 8 } } } end end,
+                triggerEnd = function() return nil end },
+      Npc = { name = function(n) return n == 7001 and "Hexed Troll" or nil end,
+              spawns = function(n) if n == 7001 then return { [9001] = { { 40, 50 }, { 41, 51 }, { 42, 50 }, { 80, 20 }, { -1, -1 } } } end end },
+      Item = {}, Object = {},
+      Support = { Get = function(m) if m == "ZoneDB" then return { private = {
+        areaIdToUiMapId = "return { [9001] = " .. qmap .. " }", areaIdToUiMapIdOverride = "return {}" } } end end },
+    }
+  end
+  ns.Spawns._reset()
+  PLAYER_POS = { qmap, 0.41, 0.50 }
+  ns.QuestMap.Update(true)
+  local d, sh, mi = spawnPins()
+  assert(d == 4 and sh == 2, ("4 spawns as dots (no unknown spot), 2 shaded groups: %d dots, %d shades"):format(d, sh))
+  assert(mi == 4, "the nearest dots on the minimap")
+  ns.QuestMap.SizeShades()
+  local nl = ns.QuestMap.NpcLines("Creature-0-3110-0-12-7001-0000ABCD")
+  assert(nl and nl[1].title == rows.turnin.quest[1] and nl[1].objectives[1].have == 3, "tooltip by creature ID")
+  assert(ns.QuestMap.NpcLines("Creature-0-3110-0-12-7002-0000ABCD") == nil, "another creature: nothing")
+  C_AddOns = { IsAddOnLoaded = function(n) return n == "Questie" end }
+  ns.QuestMap.Update(true); assert(select(1, spawnPins()) == 0, "Questie running: it draws its own")
+  C_AddOns = nil
+  ns.db.questSpawns = false; ns.QuestMap.Update(true); assert(select(1, spawnPins()) == 0, "setting off: none")
+  ns.db.questSpawns = true
+  OBJECTIVES[id] = { { text = "Hexed Troll slain: 8/8", finished = true, numFulfilled = 8, numRequired = 8 },
+                     { text = "Something else: 0/1", finished = false, numFulfilled = 0, numRequired = 1 } }
+  fire("QUEST_LOG_UPDATE"); ns.QuestMap.Update(true)
+  assert(select(1, spawnPins()) == 0, "an objective that's done: its dots go")
+  OBJECTIVES[id] = { { text = "Hexed Troll slain: 3/8", finished = false, numFulfilled = 3, numRequired = 8 } }
+  fire("QUEST_LOG_UPDATE"); ns.QuestMap.Update(true)
+  print(("spawns: %d dots, %d shaded areas, %d on the minimap, tooltip by creature ID"):format(spawnPins()))
+  GetLibQuestieDB = nil; ns.Spawns._reset(); PLAYER_POS = nil; ns.QuestMap.Update(true)
+  OBJECTIVES[id] = nil; questLog = { { rows.turnin.quest[1], id, true } }; fire("QUEST_LOG_UPDATE")
   -- Its own window by default, on the right; docks under the tracker from the header's right-click.
   assert(ql:GetParent() == UIParent and not ns.db.questListDocked, "the quest list is its own window")
   assert(not ql.skin._shown, "no background on its own")

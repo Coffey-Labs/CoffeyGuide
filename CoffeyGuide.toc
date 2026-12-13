@@ -9,7 +9,7 @@
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## SavedVariables: CoffeyGuideDB
 ## SavedVariablesPerCharacter: CoffeyGuideCharDB
-## OptionalDeps: Questie, ForeverDungeonJournal
+## OptionalDeps: QuestieDB, Questie, ForeverDungeonJournal
 ## AddonCompartmentFunc: CoffeyGuide_OnAddonCompartmentClick
 
 Libs\LibStub\LibStub.lua
@@ -54,6 +54,7 @@ Flight.lua
 Party.lua
 History.lua
 Waypoints.lua
+QuestSpawns.lua
 QuestMap.lua
 Gear.lua
 QoL.lua

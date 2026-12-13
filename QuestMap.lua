@@ -1,9 +1,9 @@
 -- Coffey's Leveling Guide quest map: pins for your route on the world map and minimap, the way
 -- quest addons draw them. A ! where the stop you're on picks up a quest (grey while it waits for a
 -- level or an earlier quest), a ? where each quest in your log is handed in (gold when it's
--- ready), and a ring over the area of each objective you still need. Mob tooltips say which
--- quest objective a mob counts for. Everything comes from the guide's own route data; Questie,
--- when installed, adds turn-ins for quests off the route.
+-- ready), and a ring over the area of each objective you still need. With QuestieDB enabled, a
+-- dot for every spawn of the mobs and objects your objectives need and a shaded area over each
+-- group of them (QuestSpawns.lua). Mob tooltips say which quest objective a mob counts for.
 local ADDON, ns = ...
 
 local Pins = LibStub and LibStub("HereBeDragons-Pins-2.0", true)
@@ -141,6 +141,7 @@ end
 
 function Q.Update(force)
   if not (Pins and ns.db and ns.char) then return end
+  if Q.UpdateSpawns then Q.UpdateSpawns(force) end
   if not ns.db.questPins then if lastKey then Q.Clear() end; return end
   local specs = Q.Specs()
   -- Areas under the ! and ? icons.
@@ -163,6 +164,213 @@ function Q.Update(force)
     Pins:AddMinimapIconMap(OWNER, mpin, sp.map, sp.x, sp.y, false, sp.kind == "turnin" and sp.ready)
     shown[#shown + 1] = mpin
   end
+end
+
+
+---------------------------------------------------------------------------
+-- Spawns (from QuestieDB when it's enabled): a dot for each place a mob, object or item drop for
+-- an open objective spawns, and a shaded area over each group of them, on the zone's map; the
+-- nearest dots on the minimap. Questie draws its own when it's running, so then we don't.
+---------------------------------------------------------------------------
+local DOT = "Interface\\AddOns\\" .. ADDON .. "\\Art\\Arrow\\pin_dot"
+local SHADE = "Interface\\AddOns\\" .. ADDON .. "\\Art\\Arrow\\pin_shade"
+local SPAWNS = {}           -- HereBeDragons owner for spawn pins
+local MAX_DOTS = 120        -- per objective and map (spread evenly over the list)
+local MAX_MINI = 60         -- minimap dots, nearest first
+local LINK = 70             -- yards: spawns closer than this share a shaded area
+local HBD = LibStub and LibStub("HereBeDragons-2.0", true)
+local dotPool, shadePool, spawnShown, shades = {}, {}, {}, {}
+local spawnKey
+
+local function QuestieRunning()
+  local f = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+  return f and f("Questie") and true or false
+end
+
+local function Sample(pts, max)
+  if #pts <= max then return pts end
+  local out, step = {}, #pts / max
+  for i = 0, max - 1 do out[#out + 1] = pts[math.floor(i * step) + 1] end
+  return out
+end
+
+-- Group spawns that are close together; each group gets one shaded area around it.
+function Q.Clusters(pts, w, h)
+  local n, parent = #pts, {}
+  local function find(i)
+    while parent[i] ~= i do parent[i] = parent[parent[i]]; i = parent[i] end
+    return i
+  end
+  for i = 1, n do parent[i] = i end
+  for i = 1, n do
+    for j = i + 1, n do
+      local dx, dy = (pts[i][1] - pts[j][1]) * w, (pts[i][2] - pts[j][2]) * h
+      if dx * dx + dy * dy < LINK * LINK then
+        local a, b = find(i), find(j)
+        if a ~= b then parent[a] = b end
+      end
+    end
+  end
+  local groups, list = {}, {}
+  for i = 1, n do local r = find(i); groups[r] = groups[r] or {}; table.insert(groups[r], pts[i]) end
+  for _, g in pairs(groups) do
+    local cx, cy = 0, 0
+    for _, p in ipairs(g) do cx, cy = cx + p[1], cy + p[2] end
+    cx, cy = cx / #g, cy / #g
+    local r = 0
+    for _, p in ipairs(g) do
+      local dx, dy = (p[1] - cx) * w, (p[2] - cy) * h
+      r = math.max(r, math.sqrt(dx * dx + dy * dy))
+    end
+    r = math.max(r + 30, 45)
+    list[#list + 1] = { x = cx, y = cy, rx = r / w, ry = r / h, n = #g }
+  end
+  return list
+end
+
+local function SpawnTooltip(pin)
+  local i = pin.info
+  if not i then return end
+  GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
+  GameTooltip:AddLine(i.title or "Quest", 1, 0.82, 0)
+  local verb = (i.kind == "kill" and "Kill") or (i.kind == "item" and "Collect") or (i.kind == "object" and "Use")
+    or (i.kind == "explore" and "Go to") or "Objective"
+  local text = verb .. ": " .. (i.name or "?")
+  local o = i.log
+  if o and o.need and o.need > 1 then text = text .. (" %d/%d"):format(o.have or 0, o.need) end
+  GameTooltip:AddLine(text, 0.9, 0.9, 0.9)
+  if i.source and i.source ~= i.name then
+    GameTooltip:AddLine((i.kind == "item" and "From: " or "") .. i.source, 0.7, 0.7, 0.7)
+  end
+  if pin.world then GameTooltip:AddLine("Click: arrow here", 0.5, 0.5, 0.5) end
+  GameTooltip:Show()
+end
+
+local function Dot(info, world)
+  local pin = table.remove(dotPool)
+  if not pin then
+    pin = CreateFrame("Button", nil, UIParent)
+    pin.tex = pin:CreateTexture(nil, "ARTWORK")
+    pin.tex:SetAllPoints()
+    pin.tex:SetTexture(DOT)
+    pin:SetScript("OnEnter", SpawnTooltip)
+    pin:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    pin:SetScript("OnClick", function(self)
+      local i = self.info
+      if not (self.world and i) then return end
+      ns.Fire("SetWaypoints", { id = "pin:spawn:" .. i.quest .. ":" .. i.map .. ":" .. i.x .. ":" .. i.y, title = i.title,
+        wp = { { i.map, i.x * 100, i.y * 100, i.source or i.name } } }, true)
+    end)
+  end
+  pin.info, pin.world, pin.isShade = info, world, false
+  local size = world and 10 or 8
+  pin:SetSize(size, size)
+  pin:EnableMouse(true)
+  local r, g, b = ns.UI.Accent()
+  pin.tex:SetVertexColor(math.min(1, r * 0.6 + 0.4), math.min(1, g * 0.6 + 0.4), math.min(1, b * 0.6 + 0.4), 1)
+  spawnShown[#spawnShown + 1] = pin
+  return pin
+end
+
+local function Shade(c)
+  local f = table.remove(shadePool)
+  if not f then
+    f = CreateFrame("Frame", nil, UIParent)
+    f.tex = f:CreateTexture(nil, "BACKGROUND")
+    f.tex:SetAllPoints()
+    f.tex:SetTexture(SHADE)
+    f:EnableMouse(false)
+  end
+  f.rx, f.ry = c.rx, c.ry
+  f:SetSize(24, 24)
+  local r, g, b = ns.UI.Accent()
+  f.tex:SetVertexColor(r, g, b, 0.32)
+  f.isShade = true
+  spawnShown[#spawnShown + 1] = f
+  shades[#shades + 1] = f
+  return f
+end
+
+local function ClearSpawns()
+  if Pins then Pins:RemoveAllWorldMapIcons(SPAWNS); Pins:RemoveAllMinimapIcons(SPAWNS) end
+  for _, f in ipairs(spawnShown) do
+    f:Hide(); f.info = nil
+    if f.isShade then shadePool[#shadePool + 1] = f else dotPool[#dotPool + 1] = f end
+  end
+  wipe(spawnShown); wipe(shades)
+  spawnKey = nil
+end
+Q.ClearSpawns = ClearSpawns
+
+-- Shaded areas are sized in map units, so they grow and shrink as you zoom the world map.
+function Q.SizeShades()
+  local canvas = WorldMapFrame and WorldMapFrame.GetCanvas and WorldMapFrame:GetCanvas()
+  if not canvas or #shades == 0 then return end
+  local cw, ch = canvas:GetWidth(), canvas:GetHeight()
+  if not (cw and ch and cw > 0) then return end
+  for _, f in ipairs(shades) do
+    local p = f:GetParent()
+    if p and p ~= UIParent then
+      local s = p:GetScale() or 1
+      if s <= 0 then s = 1 end
+      f:SetSize(math.max(8, f.rx * 2 * cw / s), math.max(8, f.ry * 2 * ch / s))
+    end
+  end
+end
+
+local sizer = CreateFrame("Frame")
+sizer:Hide()
+local sinceSize = 0
+sizer:SetScript("OnUpdate", function(_, e)
+  sinceSize = sinceSize + e
+  if sinceSize < 0.1 then return end
+  sinceSize = 0
+  Q.SizeShades()
+end)
+
+function Q.UpdateSpawns(force)
+  local S = ns.Spawns
+  local want = Pins and ns.db.questPins and ns.db.questSpawns ~= false and S and S.Available() and not QuestieRunning()
+  if not want then if spawnKey then ClearSpawns() end; return end
+  local open = S.Open()
+  local pmap = HBD and HBD:GetPlayerZone()
+  local keys = { tostring(pmap) }
+  for _, it in ipairs(open) do keys[#keys + 1] = it.quest .. ":" .. it.index end
+  local key = table.concat(keys, ",")
+  if key == spawnKey and not force then return end
+  ClearSpawns()
+  spawnKey = key
+  local px, py = nil, nil
+  if pmap and HBD then px, py = HBD:GetPlayerZonePosition() end
+  local near = {}
+  for _, it in ipairs(open) do
+    local e = it.obj
+    local title = ns.logIDs[it.quest]
+    title = type(title) == "string" and title or "Quest"
+    for map, pts in pairs(e.points) do
+      local w, h = HBD and HBD:GetZoneSize(map)
+      if not (w and h and w > 0 and h > 0) then w, h = 1000, 1000 end
+      local shown = Sample(pts, MAX_DOTS)
+      for _, c in ipairs(Q.Clusters(Sample(pts, 300), w, h)) do
+        Pins:AddWorldMapIconMap(SPAWNS, Shade(c), map, c.x, c.y, 0)
+      end
+      for _, p in ipairs(shown) do
+        local info = { quest = it.quest, title = title, kind = e.kind, name = e.name, source = p[3], log = it.log,
+          map = map, x = p[1], y = p[2] }
+        Pins:AddWorldMapIconMap(SPAWNS, Dot(info, true), map, p[1], p[2], 0)
+        if map == pmap and px then
+          local dx, dy = (p[1] - px) * w, (p[2] - py) * h
+          near[#near + 1] = { d = dx * dx + dy * dy, info = info }
+        end
+      end
+    end
+  end
+  table.sort(near, function(a, b) return a.d < b.d end)
+  for i = 1, math.min(MAX_MINI, #near) do
+    local info = near[i].info
+    Pins:AddMinimapIconMap(SPAWNS, Dot(info, false), info.map, info.x, info.y, false, false)
+  end
+  Q.SizeShades()
 end
 
 ---------------------------------------------------------------------------
@@ -222,6 +430,25 @@ function Q.MobLines(mobName)
   return out
 end
 
+-- By the creature's ID, when QuestieDB knows which objectives it counts for (exact, also for
+-- item drops).
+function Q.NpcLines(guid)
+  local S = ns.Spawns
+  local hits = S and S.Available() and S.ForNpc(S.NpcID(guid))
+  if not hits then return nil end
+  local out, byQuest = {}, {}
+  for _, it in ipairs(hits) do
+    local q = byQuest[it.quest]
+    if not q then
+      q = { title = Title(it.quest), objectives = {} }
+      byQuest[it.quest] = q
+      out[#out + 1] = q
+    end
+    q.objectives[#q.objectives + 1] = it.log or { name = it.obj.name }
+  end
+  return out
+end
+
 local function TooltipHas(tt, text)
   local name = tt.GetName and tt:GetName()
   if not name then return false end
@@ -237,7 +464,7 @@ local function OnUnitTooltip(tt)
   if not (ns.db and ns.db.mobTooltips and tt and tt.GetUnit) then return end
   local _, unit = tt:GetUnit()
   if not unit or (UnitIsPlayer and UnitIsPlayer(unit)) then return end
-  local lines = Q.MobLines(UnitName(unit))
+  local lines = Q.NpcLines(UnitGUID and UnitGUID(unit)) or Q.MobLines(UnitName(unit))
   if not lines then return end
   local added = false
   for _, q in ipairs(lines) do
@@ -269,6 +496,12 @@ end
 ---------------------------------------------------------------------------
 -- Wiring
 ---------------------------------------------------------------------------
-ns.On("Login", InstallTooltip)
+ns.On("Login", function()
+  InstallTooltip()
+  if WorldMapFrame and WorldMapFrame.HookScript then
+    WorldMapFrame:HookScript("OnShow", function() sinceSize = 1; sizer:Show() end)
+    WorldMapFrame:HookScript("OnHide", function() sizer:Hide() end)
+  end
+end)
 ns.On("Refresh", function() Q.Update() end)
 ns.On("SettingsChanged", function() Q.Update(true) end)
