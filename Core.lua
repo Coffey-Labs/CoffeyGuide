@@ -91,6 +91,63 @@ function ns.BuildRoute()
 end
 
 ---------------------------------------------------------------------------
+-- Memory: every class's and both factions' data is loaded, but a character only ever reads its
+-- own class and side (neither changes during a session; the route is built once, at login).
+-- Once the route is built, the rest is let go for the garbage collector: about half the
+-- addon's memory. The next login loads everything again from the files.
+---------------------------------------------------------------------------
+local function KeepOnly(t, key)
+  if type(t) ~= "table" or key == nil then return end
+  for k in pairs(t) do if k ~= key then t[k] = nil end end
+end
+
+function ns.PruneData()
+  local p = ns.player
+  if not p.class then return end
+  -- Party status names a member's step by ID; they're on your side but may be another race or
+  -- class, so keep a title for every step of this faction.
+  ns.STEP_TITLES = ns.STEP_TITLES or {}
+  local keep, keepIDs = {}, {}
+  for _, step in ipairs(ns.ALLSTEPS) do
+    if step.id and (not step.faction or not p.faction or step.faction == p.faction) then
+      ns.STEP_TITLES[step.id] = step.title or "?"
+    end
+    if Matches(step) then
+      keep[#keep + 1] = step
+      if step.id then keepIDs[step.id] = true end
+    end
+  end
+  ns.ALLSTEPS = keep
+  -- Quest plans of steps this character can't get (other races' starting zones, the other side).
+  for id in pairs(ns.PLANS) do if not keepIDs[id] then ns.PLANS[id] = nil end end
+  -- Class data: talent builds, trainer spells, spec guides, gear lists, stat weights.
+  for _, t in ipairs({ ns.BUILDS, ns.SPELLS, ns.SPECGUIDES, ns.GEAR, ns.WEIGHTS }) do KeepOnly(t, p.class) end
+  -- Tracker art for other classes.
+  if ns.THEME_LOOKS then
+    local looks = {}
+    for _, l in ipairs(ns.THEME_LOOKS) do if l.class == p.class then looks[#looks + 1] = l end end
+    ns.THEME_LOOKS = looks
+  end
+  -- Attunement chains for the other side.
+  if ns.ATTUNEMENTS and p.faction then
+    local list = {}
+    for _, a in ipairs(ns.ATTUNEMENTS) do if not a.faction or a.faction == p.faction then list[#list + 1] = a end end
+    ns.ATTUNEMENTS = list
+  end
+  -- Quest XP is only read for quests on this character's route (QUEST_ITEMS is kept whole: the
+  -- item button serves any quest in the log).
+  if ns.QUEST_XP then
+    local used = {}
+    local function use(q) if type(q) == "table" and q[2] then used[q[2]] = true end end
+    for _, step in ipairs(keep) do
+      for _, q in ipairs(step.quests or {}) do use(q) end
+      for _, s in ipairs(ns.PLANS[step.id] or {}) do use(s.quest) end
+    end
+    for id in pairs(ns.QUEST_XP) do if not used[id] then ns.QUEST_XP[id] = nil end end
+  end
+end
+
+---------------------------------------------------------------------------
 -- Quests and step state
 ---------------------------------------------------------------------------
 local function QuestNameID(q)
@@ -730,6 +787,7 @@ events:SetScript("OnEvent", function(_, event, ...)
   elseif event == "PLAYER_LOGIN" then
     DetectPlayer()
     ns.BuildRoute()
+    ns.PruneData()
     ScanQuestLog()
     ns.ScanTalents()
     ns.ScanProfessions()

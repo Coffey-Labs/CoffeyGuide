@@ -84,15 +84,112 @@ local function ItemInstant(link)
   return GetItemInfoInstant and GetItemInfoInstant(link)
 end
 
--- Can the player use this item type at all (and is it their best armor type)?
+-- Off-hand weapons need Dual Wield (Rogues from the start, Warriors and Hunters from level 20).
+local DUAL_WIELD = { ROGUE = 1, WARRIOR = 20, HUNTER = 20 }
+local function DualWields()
+  if CanDualWield then
+    local ok, can = pcall(CanDualWield)
+    if ok and can ~= nil then return can and true or false end
+  end
+  local from = DUAL_WIELD[ns.player.class]
+  return from ~= nil and (ns.player.level or 1) >= from
+end
+
+-- What the game itself says: a tooltip line in red is a requirement you don't meet ("Classes:
+-- Shaman", a weapon skill you haven't trained, "Requires Engineering (200)", a race or
+-- reputation). The level line is left out (bag scans and rewards check that on their own, and
+-- the tooltip may show a coming upgrade), and so is durability (a broken item can be repaired).
+local function Pattern(fmt)
+  if type(fmt) ~= "string" then return nil end
+  local pat = fmt:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%d", "%%d+"):gsub("%%s", ".+")
+  return "^" .. pat
+end
+local IGNORE = {}
+for _, fmt in ipairs({ ITEM_MIN_LEVEL or "Requires Level %d", DURABILITY_TEMPLATE or "Durability %d / %d" }) do
+  IGNORE[#IGNORE + 1] = Pattern(fmt)
+end
+local function IsRed(c)
+  if type(c) ~= "table" then return false end
+  local r, g, b = c.r, c.g, c.b
+  if not r and c.GetRGB then r, g, b = c:GetRGB() end
+  return r and r > 0.9 and g < 0.25 and b < 0.25 or false
+end
+local function Blocks(text, color)
+  if not text or text == "" or not IsRed(color) then return false end
+  for _, pat in ipairs(IGNORE) do if text:find(pat) then return false end end
+  return true
+end
+
+local scanTip, scanning
+local function TooltipLines(link)
+  local out = {}
+  if C_TooltipInfo and C_TooltipInfo.GetHyperlink then
+    local ok, data = pcall(C_TooltipInfo.GetHyperlink, link)
+    if ok and type(data) == "table" and type(data.lines) == "table" then
+      for _, line in ipairs(data.lines) do
+        if line.leftText == nil and line.args and TooltipUtil and TooltipUtil.SurfaceArgs then pcall(TooltipUtil.SurfaceArgs, line) end
+        out[#out + 1] = { line.leftText, line.leftColor }
+        out[#out + 1] = { line.rightText, line.rightColor }
+      end
+      return out, #data.lines
+    end
+  end
+  if not CreateFrame then return out, 0 end
+  if not scanTip then
+    scanTip = CreateFrame("GameTooltip", "CoffeyGuideScanTip", nil, "GameTooltipTemplate")
+  end
+  scanTip:SetOwner(WorldFrame or UIParent, "ANCHOR_NONE")
+  scanning = true
+  pcall(scanTip.SetHyperlink, scanTip, link)
+  scanning = false
+  local n = scanTip:NumLines() or 0
+  for i = 1, n do
+    for _, side in ipairs({ "Left", "Right" }) do
+      local fs = _G["CoffeyGuideScanTipText" .. side .. i]
+      if fs and fs:IsShown() then
+        local r, g, b = fs:GetTextColor()
+        out[#out + 1] = { fs:GetText(), { r = r, g = g, b = b } }
+      end
+    end
+  end
+  scanTip:Hide()
+  return out, n
+end
+
+-- true when the game marks the item as something you can't use; nil when it can't tell yet
+-- (item not loaded). Answers are kept until your level, skills or spells change.
+local blocked, blockedCount = {}, 0
+function G.Blocked(link)
+  if blocked[link] ~= nil then return blocked[link] end
+  local lines, n = TooltipLines(link)
+  if n < 2 then return nil end
+  local result = false
+  for _, l in ipairs(lines) do if Blocks(l[1], l[2]) then result = true; break end end
+  if blockedCount > 400 then wipe(blocked); blockedCount = 0 end
+  blocked[link], blockedCount = result, blockedCount + 1
+  return result
+end
+function G.ForgetBlocked() wipe(blocked); blockedCount = 0 end
+
+-- Can the player use this item at all (and is it their best armor type)? The class rules come
+-- first, then the game's own word (red tooltip lines), so nothing is suggested that the game
+-- won't let you equip.
 -- Returns usable, multiplier
 function G.Usable(link)
+  local ok, mult = G.UsableType(link)
+  if not ok then return false, 0 end
+  if G.Blocked(link) then return false, 0 end
+  return true, mult
+end
+
+function G.UsableType(link)
   local _, _, _, equipLoc, _, classID, subclassID = ItemInstant(link)
   local class, level = ns.player.class, ns.player.level or 1
   if not equipLoc or equipLoc == "" or not SLOTS[equipLoc] then return false, 0 end
   if classID == 2 then
     if not (WEAPONS[class] or {})[subclassID] then return false, 0 end
     if equipLoc == "INVTYPE_2HWEAPON" and (class == "ROGUE") then return false, 0 end
+    if equipLoc == "INVTYPE_WEAPONOFFHAND" and not DualWields() then return false, 0 end
   elseif classID == 4 then
     if subclassID == 6 then return CAN_SHIELD[class] or false, 1 end
     if subclassID >= 7 and subclassID <= 9 then return RELIC[class] == subclassID, 1 end
@@ -177,6 +274,7 @@ end
 -- Tooltip annotation
 ---------------------------------------------------------------------------
 local function OnItemTooltip(tooltip)
+  if scanning or (scanTip and tooltip == scanTip) then return end
   if not ns.db or not ns.db.gearAdvisor or not tooltip.GetItem then return end
   local _, link = tooltip:GetItem()
   if not link then return end
@@ -317,6 +415,7 @@ ev:RegisterEvent("BAG_UPDATE_DELAYED")
 ev:RegisterEvent("QUEST_COMPLETE")
 ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+for _, e in ipairs({ "SKILL_LINES_CHANGED", "LEARNED_SPELL_IN_TAB" }) do pcall(ev.RegisterEvent, ev, e) end
 local pending = false
 ev:SetScript("OnEvent", function(_, event)
   if not ns.db then return end
@@ -324,6 +423,10 @@ ev:SetScript("OnEvent", function(_, event)
     C_Timer.After(0.2, G.RecommendReward)
     return
   end
+  -- Skill-ups (weapon skill rises with every few hits) only clear what the game said about
+  -- items; a newly trained weapon skill or Dual Wield also looks at the bags again.
+  if event == "SKILL_LINES_CHANGED" then G.ForgetBlocked(); return end
+  if event == "LEARNED_SPELL_IN_TAB" then G.ForgetBlocked() end
   if event == "PLAYER_EQUIPMENT_CHANGED" then wipe(announced) end
   if pending then return end
   pending = true
@@ -331,4 +434,4 @@ ev:SetScript("OnEvent", function(_, event)
 end)
 
 ns.On("Login", InstallTooltip)
-ns.On("LevelUp", function() wipe(announced); C_Timer.After(2, G.ScanBags) end)
+ns.On("LevelUp", function() wipe(announced); G.ForgetBlocked(); C_Timer.After(2, G.ScanBags) end)

@@ -92,6 +92,17 @@ local HBD_MOCK = setmetatable({
     if m1 ~= m2 then return nil end
     return math.sqrt((x1 - x2) ^ 2 + (y1 - y2) ^ 2) * 1000
   end,
+  -- World positions: the map's own coordinates in yards, one "continent" per map.
+  GetPlayerZone = function() return PLAYER_POS and PLAYER_POS[1] end,
+  GetPlayerWorldPosition = function() if PLAYER_POS then return PLAYER_POS[2] * 1000, PLAYER_POS[3] * 1000, PLAYER_POS[1] end end,
+  GetWorldCoordinatesFromZone = function(_, x, y, map) return x * 1000, y * 1000, map end,
+  -- Angle counterclockwise from north (map y grows southward, x eastward), like HereBeDragons.
+  GetWorldVector = function(_, _, ox, oy, dx, dy)
+    local ex, sy = dx - ox, dy - oy
+    local a = math.atan2(-ex, -sy)
+    if a < 0 then a = a + 2 * math.pi end
+    return a, math.sqrt(ex * ex + sy * sy)
+  end,
 }, { __index = function() return function() end end })
 LibStub = setmetatable({}, { __call = function(_, name) if name == "HereBeDragons-2.0" then return HBD_MOCK end end })
 
@@ -177,6 +188,7 @@ end
 
 ---------------------------------------------------------------- load files from the toc
 local ns = {}
+collectgarbage("collect"); local memBase = collectgarbage("count")
 local toc = io.open(dir .. "/CoffeyGuide.toc"):read("*a")
 local missing = {}
 for line in toc:gmatch("[^\r\n]+") do
@@ -227,9 +239,15 @@ if os.getenv("HISTORY") then
     end
   end
 end
+collectgarbage("collect"); local memLoaded = collectgarbage("count")
 fire("ADDON_LOADED", "CoffeyGuide")
 fire("PLAYER_LOGIN")
 fire("ADDON_LOADED", "Blizzard_TalentUI")
+if os.getenv("MEM") then
+  collectgarbage("collect")
+  print(("memory: %d KB after loading, %d KB after login (mock frames included)"):format(
+    memLoaded - memBase, collectgarbage("count") - memBase))
+end
 if os.getenv("TALENT_LATE") then
   print("talents at login:", ns.char.talentDiag.found)
   TALENTS_READY = true
@@ -777,6 +795,136 @@ assert(to == "Ratchet" and leftSec and isEst, "the countdown uses the estimate")
 onTaxi = false; tick(1); tick(20)
 UnitOnTaxi = nil
 print(("flights: Orgrimmar>Crossroads %ds learned, Ratchet ~%ds"):format(t, t3))
+
+---------------------------------------------------------------- 3.7.0: lean data, turn-ins, usable gear
+-- Memory: once the route is built only this character's class and side stay loaded.
+for _, t in ipairs({ "GEAR", "BUILDS", "SPELLS", "SPECGUIDES", "WEIGHTS" }) do
+  for class in pairs(ns[t]) do assert(class == P.class, t .. " keeps only your class, found " .. class) end
+end
+for _, l in ipairs(ns.THEME_LOOKS) do assert(l.class == P.class, "theme looks: only your class") end
+local stepIDs = {}
+for _, st in ipairs(ns.ALLSTEPS) do
+  assert(not st.faction or st.faction == P.faction, "steps of the other side are let go")
+  stepIDs[st.id] = true
+end
+for id in pairs(ns.PLANS) do assert(stepIDs[id], "a kept plan belongs to one of your steps: " .. id) end
+for _, a in ipairs(ns.ATTUNEMENTS) do assert(not a.faction or a.faction == P.faction, "attunements: your side only") end
+assert(#ns.route > 0 and next(ns.QUEST_XP), "the route and its quest XP survive")
+print(("memory: %d steps, %d plans kept"):format(#ns.ALLSTEPS, (function() local n = 0; for _ in pairs(ns.PLANS) do n = n + 1 end; return n end)()))
+
+-- Turn-ins: a quest complete in the log says READY and which way its NPC is.
+completed = {}; ns.completed = {}; wipe(ns.completedNames); questLog = {}; fire("QUEST_LOG_UPDATE")
+SlashCmdList.COFFEYGUIDE("reset")
+local tiStep, tiRow
+for pass = 1, 2 do
+  for i = pass == 1 and ns.CurrentIndex() or 1, #ns.route do
+    local st = ns.route[i]
+    for _, s in ipairs(ns.PlanFor(st) or {}) do
+      if s.act == "turnin" and s.quest and s.quest[2] and s.wp and s.wp[2] then tiStep, tiRow = st, s; break end
+    end
+    if tiRow then break end
+  end
+  if tiRow then break end
+end
+assert(tiRow, "a turn-in row with a location on the route")
+local id = tiRow.quest[2]
+assert(ns.TurninReady(tiRow) == nil, "not in the log: no ready state")
+questLog = { { tiRow.quest[1], id } }; fire("QUEST_LOG_UPDATE")
+assert(ns.TurninReady(tiRow) == false, "in the log, objectives open")
+questLog = { { tiRow.quest[1], id, true } }; fire("QUEST_LOG_UPDATE")
+assert(ns.TurninReady(tiRow) == true, "complete in the log: ready")
+local t = ns.TurninFor(id)
+assert(t and t.wp and t.wp[1] == tiRow.wp[1] and t.step == tiStep, "the guide's own turn-in row gives the place")
+PLAYER_POS = { tiRow.wp[1], tiRow.wp[2] / 100, tiRow.wp[3] / 100 + 0.2 }
+local d, word, zone = ns.WaypointDirection(t.wp)
+assert(d == 200 and word == "north" and zone == nil, ("200 yd north, same zone: %s %s %s"):format(tostring(d), tostring(word), tostring(zone)))
+PLAYER_POS = { tiRow.wp[1], tiRow.wp[2] / 100 + 0.1, tiRow.wp[3] / 100 }
+assert(select(2, ns.WaypointDirection(t.wp)) == "west", "target to the west")
+C_Map = { GetMapInfo = function(m) return { name = "Zone" .. m } end, GetBestMapForUnit = function() return 1 end }
+PLAYER_POS = { -1, 0.5, 0.5 }
+assert(ns.DirectionText(t.wp) == "in Zone" .. tiRow.wp[1], "another zone: its name, no distance: " .. tostring(ns.DirectionText(t.wp)))
+C_Map = nil
+-- On the tracker: the plan's turn-in in NOW reads READY with a direction.
+ns.SetView(nil)
+for _, s in ipairs(ns.PlanFor(tiStep)) do if s == tiRow then break end; ns.MarkSub(tiStep, s, true) end
+for i, st in ipairs(ns.route) do if st == tiStep then ns.char.view = nil; ns.SetView(i) end end
+PLAYER_POS = { tiRow.wp[1], tiRow.wp[2] / 100, tiRow.wp[3] / 100 + 0.3 }
+ns.Fire("Refresh")
+local trk = _G.CoffeyGuideTracker
+local _, nowI = ns.NowRow(tiStep)
+if ns.PlanFor(tiStep)[nowI] == tiRow and trk and trk.now then
+  local label = trk.now.label._text
+  assert(label:find("READY TO TURN IN") and label:find("300 YD N"), "NOW label: " .. label)
+  print("turn-ins: NOW says " .. label:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
+-- A ready quest this stop doesn't hand in: the heads-up says where it goes.
+local saved = { ns.LogPressure, ns.PendingTalent, ns.UnspentTalentPoints, ns.StillOpen }
+ns.LogPressure = function() end; ns.PendingTalent = function() end
+ns.UnspentTalentPoints = function() return 0 end; ns.StillOpen = function() return {} end
+ns.SetView(nil)
+local cur = ns.CurrentIndex()
+local other
+for i = 1, #ns.route do
+  if i ~= cur then
+    for _, s in ipairs(ns.PlanFor(ns.route[i]) or {}) do
+      local q = s.act == "turnin" and s.quest and s.quest[2]
+      local here = false
+      for _, r in ipairs(ns.PlanFor(ns.route[cur]) or {}) do if r.quest and r.quest[2] == q then here = true end end
+      for _, r in ipairs(ns.route[cur].quests or {}) do if type(r) == "table" and r[2] == q then here = true end end
+      local t = q and ns.TurninFor(q)
+      if q and t and t.wp and not here then other = s; break end
+    end
+  end
+  if other then break end
+end
+if other and trk and trk.heads then
+  ns.SetView(nil)
+  questLog = { { other.quest[1], other.quest[2], true } }; fire("QUEST_LOG_UPDATE")
+  ns.Fire("Refresh")
+  local txt = trk.heads.text._text or ""
+  if trk.heads._shown then -- (a banner above NOW takes the heads-up's place when it shows)
+    assert(txt:find("Ready:") and txt:find(other.quest[1], 1, true), "heads-up for a ready quest handed in elsewhere: " .. txt)
+    trk.heads.onRightClick(); ns.Fire("Refresh")
+    assert(not (trk.heads._shown and (trk.heads.text._text or ""):find(other.quest[1], 1, true)), "right-click hides it")
+    fire("QUEST_TURNED_IN", other.quest[2])
+    assert(not ns.char.readyHide[other.quest[2]], "the hide is forgotten once it's handed in")
+    print("turn-ins: heads-up for " .. other.quest[1])
+  else
+    print("turn-ins: something else holds the heads-up slot; heads-up not checked")
+  end
+end
+SlashCmdList.COFFEYGUIDE("quests")
+ns.LogPressure, ns.PendingTalent, ns.UnspentTalentPoints, ns.StillOpen = saved[1], saved[2], saved[3], saved[4]
+PLAYER_POS = nil; questLog = {}; fire("QUEST_LOG_UPDATE"); ns.SetView(nil)
+
+-- Gear: nothing is suggested that your class can't use.
+ITEMS["item:3001"] = { "INVTYPE_WEAPONOFFHAND", 2, 15, { ITEM_MOD_STAMINA_SHORT = 40, ITEM_MOD_INTELLECT_SHORT = 40 } }
+ITEMS["item:3002"] = { "INVTYPE_HEAD", 4, 1, { ITEM_MOD_STAMINA_SHORT = 90, ITEM_MOD_INTELLECT_SHORT = 90, ITEM_MOD_STRENGTH_SHORT = 90, ITEM_MOD_AGILITY_SHORT = 90 } }
+ITEMS["item:3003"] = { "INVTYPE_HEAD", 4, 1, { ITEM_MOD_STAMINA_SHORT = 30, ITEM_MOD_INTELLECT_SHORT = 30, ITEM_MOD_STRENGTH_SHORT = 30, ITEM_MOD_AGILITY_SHORT = 30 } }
+ITEMS["item:3004"] = ITEMS["item:3003"]
+local RED, WHITE = { r = 1, g = 0.125, b = 0.125 }, { r = 1, g = 1, b = 1 }
+local other = P.class == "SHAMAN" and "Druid" or "Shaman"
+local TIPS = {
+  ["item:3002"] = { { leftText = "Crown", leftColor = WHITE }, { leftText = "Classes: " .. other, leftColor = RED } },
+  ["item:3003"] = { { leftText = "Cap", leftColor = WHITE }, { leftText = "Head", leftColor = WHITE, rightText = "Cloth", rightColor = WHITE } },
+  ["item:3004"] = { { leftText = "Cap", leftColor = WHITE }, { leftText = "Requires Level 99", leftColor = RED }, { leftText = "Durability 0 / 40", leftColor = RED } },
+}
+C_TooltipInfo = { GetHyperlink = function(l) return TIPS[l] and { lines = TIPS[l] } or { lines = { { leftText = "x" }, { leftText = "y" } } } end }
+assert(not ns.Gear.Usable("item:3002"), "an item for another class isn't usable")
+assert(ns.Gear.Usable("item:3003"), "a plain cloth cap is")
+assert(ns.Gear.Usable("item:3004"), "the level and durability lines don't count")
+local dual = P.class == "ROGUE" or ((P.class == "WARRIOR" or P.class == "HUNTER") and P.level >= 20)
+assert((ns.Gear.Usable("item:3001") and true or false) == ((P.class == "ROGUE" or P.class == "HUNTER" or P.class == "WARRIOR") and dual),
+  "an off-hand dagger only for classes that dual wield")
+GetQuestItemLink = function(_, i) return i == 1 and "item:3002" or "item:3003" end
+ns.rewardPick = nil; ns.Gear.RecommendReward()
+assert(ns.rewardPick == "item:3003", "the reward pick skips the item you can't use: " .. tostring(ns.rewardPick))
+C_Container.GetContainerItemLink = function(_, slot) return slot == 1 and "item:3002" or nil end
+ns.Gear.ScanBags()
+local pop = _G.CoffeyGuideUpgrade
+assert(not (pop and pop._shown and (pop.title._text or ""):find("3002")), "no equip popup for an item you can't use")
+C_TooltipInfo = nil
+print("gear: class-only and off-hand items are left out of upgrades")
 
 ns.QuestItemButton = realItemButton
 CoffeyGuide_Binding("check"); CoffeyGuide_Binding("compact"); CoffeyGuide_Binding("waypoint")
