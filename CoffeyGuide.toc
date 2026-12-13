@@ -54,6 +54,7 @@ Flight.lua
 Party.lua
 History.lua
 Waypoints.lua
+SpellRanks.lua
 QuestSpawns.lua
 QuestMap.lua
 Gear.lua

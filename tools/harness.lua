@@ -1216,6 +1216,66 @@ ns.ToggleLock(); assert(ns.db.lock == true, "the menu's toggle locks"); ns.Toggl
 ns.db.lock = wasLock
 SlashCmdList.COFFEYGUIDE("way 40 60")
 
+---------------------------------------------------------------- 3.7.0: new spell ranks on the action bars
+do
+  local BOOK = { { "Frostbolt", 116, "Rank 1" }, { "Frostbolt", 205, "Rank 2" }, { "Arcane Intellect", 1459, "Rank 1" } }
+  local ACTIONS = { [1] = { "spell", 205 }, [2] = { "spell", 116 }, [3] = { "macro", 5 }, [4] = { "spell", 1459 } }
+  local CURSOR
+  GetNumSpellTabs = function() return 1 end
+  GetSpellTabInfo = function() return "General", "", 0, #BOOK end
+  GetSpellBookItemName = function(i) return BOOK[i][1], BOOK[i][3] end
+  GetSpellBookItemInfo = function(i) return "SPELL", BOOK[i][2] end
+  GetActionInfo = function(slot) local a = ACTIONS[slot]; if a then return a[1], a[2] end end
+  PickupSpell = function(id) CURSOR = { "spell", id } end
+  PlaceAction = function(slot) local old = ACTIONS[slot]; ACTIONS[slot] = CURSOR; CURSOR = old end
+  ClearCursor = function() CURSOR = nil end
+  GetCursorInfo = function() if CURSOR then return CURSOR[1], CURSOR[2] end end
+  local R = ns.SpellRanks
+  R._reset(); R.Check() -- what you know now
+  BOOK[#BOOK + 1] = { "Frostbolt", 837, "Rank 3" }
+  fire("LEARNED_SPELL_IN_TAB"); fire("SPELLS_CHANGED")
+  assert(ACTIONS[1][2] == 837, "your best Frostbolt moves up to rank 3")
+  assert(ACTIONS[2][2] == 116, "the rank 1 you kept on purpose stays")
+  assert(ACTIONS[3][1] == "macro" and ACTIONS[4][2] == 1459, "macros and other spells stay")
+  assert(CURSOR == nil, "nothing left on the cursor")
+  -- In combat: after the fight.
+  local inCombat = true
+  InCombatLockdown = function() return inCombat end
+  BOOK[#BOOK + 1] = { "Frostbolt", 7322, "Rank 4" }
+  fire("SPELLS_CHANGED")
+  assert(ACTIONS[1][2] == 837 and R._pending(), "in combat: it waits")
+  inCombat = false; fire("PLAYER_REGEN_ENABLED")
+  assert(ACTIONS[1][2] == 7322 and not R._pending(), "after combat: rank 4")
+  -- Something on the cursor: it waits for you to drop it.
+  CURSOR = { "item", 6948 }
+  BOOK[#BOOK + 1] = { "Frostbolt", 8406, "Rank 5" }
+  fire("SPELLS_CHANGED")
+  assert(ACTIONS[1][2] == 7322, "dragging something: wait")
+  CURSOR = nil; fire("CURSOR_CHANGED")
+  assert(ACTIONS[1][2] == 8406, "cursor free: rank 5")
+  -- Setting off: nothing moves.
+  ns.db.rankUp = false
+  BOOK[#BOOK + 1] = { "Frostbolt", 8407, "Rank 6" }
+  fire("SPELLS_CHANGED")
+  assert(ACTIONS[1][2] == 8406, "setting off: left alone")
+  ns.db.rankUp = true
+  InCombatLockdown = function() return false end
+  GetNumSpellTabs, GetSpellTabInfo, GetSpellBookItemName, GetSpellBookItemInfo = nil, nil, nil, nil
+  GetActionInfo, PickupSpell, PlaceAction, ClearCursor, GetCursorInfo = nil, nil, nil, nil, nil
+  R._reset()
+  -- Newer clients: C_SpellBook, rank from the item's subName or C_Spell.GetSpellSubtext.
+  local ITEMS = { { name = "Fireball", spellID = 133, subName = "Rank 1" }, { name = "Fireball", spellID = 143, subName = "" },
+                  { name = "Frost Armor", spellID = 168, subName = "Rank 1", isPassive = true } }
+  C_SpellBook = { GetNumSpellBookSkillLines = function() return 1 end,
+    GetSpellBookSkillLineInfo = function() return { itemIndexOffset = 0, numSpellBookItems = #ITEMS } end,
+    GetSpellBookItemInfo = function(i) return ITEMS[i] end }
+  C_Spell = { GetSpellSubtext = function(id) return id == 143 and "Rank 2" or nil end }
+  local book = R.Spellbook()
+  assert(#book == 2 and book[1].rank == 1 and book[2].rank == 2, "C_SpellBook: ranks from subName or the spell's subtext; passives skipped")
+  C_SpellBook, C_Spell = nil, nil
+  print("spell ranks: best rank moves up, kept low ranks stay, waits for combat and cursor")
+end
+
 ns.QuestItemButton = realItemButton
 CoffeyGuide_Binding("check"); CoffeyGuide_Binding("compact"); CoffeyGuide_Binding("waypoint")
 ns.db.colorblind = true; ns.db.accentGold = true; ns.Fire("SettingsChanged")

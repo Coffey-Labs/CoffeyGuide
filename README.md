@@ -30,6 +30,8 @@ uses that name and the `/fg` command.
 - **Quest pins** on the world map and minimap: ! where the stop you're on picks up quests,
   ? where quests in your log are handed in (gold when ready), and a ring over each
   objective you still need. Mob tooltips name the quest objective a mob counts for.
+- **New spell ranks on your action bars**: when you learn a new rank, buttons that had your
+  best rank move up to it after combat. Buttons kept on a lower rank on purpose stay put.
 - **Spawn dots** (with the QuestieDB addon enabled; Questie itself can stay off): a dot for
   every spawn of the mobs, objects and item drops your open objectives need, a shaded area over
   each group of them, and the nearest ones on the minimap. Click a dot for the arrow.

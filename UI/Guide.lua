@@ -658,6 +658,8 @@ local SECTIONS = {
   } },
   { "Talents and gear", {
     { "talentGlow", "Highlight the next talent in the talent window" },
+    { "rankUp", "Put new spell ranks on your action bars",
+      "When you learn a new rank, buttons that had your best rank move up to it (after combat). Buttons you keep on a lower rank on purpose, macros and items stay as they are." },
     { "gearAdvisor", "Upgrade % in item tooltips and a popup for bag upgrades" },
     { "rewardHints", "Recommend the best quest reward (upgrade, else highest sell value)" },
   } },
