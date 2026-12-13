@@ -33,10 +33,13 @@ ns.profs = {}
 -- Step and plan state is worked out many times per refresh (progress bar, current step,
 -- next-step preview, suggestions, the Route tab). It is cached per "generation": anything
 -- that can change it calls ns.Invalidate(), and every Refresh starts a new generation. The
--- cache is also keyed on the frame time, so a missed Invalidate can never outlive a frame.
+-- cache also expires every few seconds, so a missed Invalidate can't leave it stale for long.
+-- (It used to expire every frame, which made every timer and tooltip that asks for the current
+-- step recompute every plan on the route.)
 ns.gen = 0
 function ns.Invalidate() ns.gen = ns.gen + 1 end
-function ns.MemoKey() return ns.gen .. ":" .. tostring(GetTime and GetTime() or 0) end
+local SAFETY = 5
+function ns.MemoKey() return ns.gen .. ":" .. math.floor((GetTime and GetTime() or 0) / SAFETY) end
 
 local listeners = {}
 function ns.On(name, fn) listeners[name] = listeners[name] or {}; table.insert(listeners[name], fn) end
@@ -778,6 +781,20 @@ end
 pcall(events.RegisterEvent, events, "PLAYER_TALENT_UPDATE")
 pcall(events.RegisterEvent, events, "SPELLS_CHANGED")
 
+-- What in the quest log the guide cares about: quests, whether each is complete, objective counts.
+local function LogSignature()
+  local ids = {}
+  for id in pairs(ns.logIDs) do ids[#ids + 1] = id end
+  table.sort(ids)
+  local parts = { tostring(ns.logCount or 0) }
+  for _, id in ipairs(ids) do
+    local p = id .. (ns.logComplete[id] and "c" or "")
+    for _, o in ipairs(ns.logObjectives[id] or {}) do p = p .. "," .. tostring(o.have) .. (o.done and "d" or "") end
+    parts[#parts + 1] = p
+  end
+  return table.concat(parts, ";")
+end
+
 local refreshPending = false
 local function QueueRefresh()
   if refreshPending then return end
@@ -785,6 +802,24 @@ local function QueueRefresh()
   C_Timer.After(0.2, function() refreshPending = false; ns.Fire("Refresh") end)
 end
 ns.QueueRefresh = QueueRefresh
+
+local scanPending, lastSig = false, nil
+local function QueueLogScan()
+  if scanPending then return end
+  scanPending = true
+  C_Timer.After(0.25, function()
+    scanPending = false
+    local gen = ns.gen
+    ScanQuestLog()
+    local sig = LogSignature()
+    if sig == lastSig then
+      ns.gen = gen -- nothing changed: what was worked out still holds
+    else
+      lastSig = sig
+      QueueRefresh()
+    end
+  end)
+end
 
 events:SetScript("OnEvent", function(_, event, ...)
   if event == "ADDON_LOADED" then
@@ -846,9 +881,14 @@ events:SetScript("OnEvent", function(_, event, ...)
     ns.Fire("LevelUp", level, before)
     ns.Fire("Refresh")
 
-  elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED" then
+  elseif event == "QUEST_ACCEPTED" then
     ScanQuestLog()
     QueueRefresh()
+
+  elseif event == "QUEST_LOG_UPDATE" then
+    -- The client sends these in bursts and often with nothing changed: read the log once per
+    -- burst, and only refresh when quests, completion or objective counts actually changed.
+    QueueLogScan()
 
   elseif event == "QUEST_TURNED_IN" then
     local id = ...

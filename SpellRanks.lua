@@ -40,7 +40,9 @@ function R.Spellbook()
         local first = (info.itemIndexOffset or 0) + 1
         for i = first, first + (info.numSpellBookItems or 0) - 1 do
           local it = SB.GetSpellBookItemInfo(i, bank)
-          if it and it.spellID and not it.isPassive and not it.isOffSpec then
+          local spellType = Enum and Enum.SpellBookItemType and Enum.SpellBookItemType.Spell
+          -- Only spells you know: not future ranks you haven't learned, flyouts or passives.
+          if it and it.spellID and not it.isPassive and not it.isOffSpec and (spellType == nil or it.itemType == spellType) then
             local name = it.name or SpellName(it.spellID)
             local rank = RankOf(it.subName)
             if rank == 0 then rank = SpellRank(it.spellID) end
@@ -66,14 +68,16 @@ function R.Spellbook()
   return out
 end
 
--- Your best rank of each spell by name.
+-- Your best rank of each spell by name, and every spell ID you know.
+local known = {}
 local function Best()
-  local b = {}
+  local b, ids = {}, {}
   for _, s in ipairs(R.Spellbook()) do
+    ids[s.id] = true
     local cur = b[s.name]
     if not cur or s.rank > cur.rank then b[s.name] = s end
   end
-  return b
+  return b, ids
 end
 
 local function Pickup(s)
@@ -100,10 +104,14 @@ function R.Apply(moves)
     local kind, id = GetActionInfo(slot)
     local new = kind == "spell" and moves[id]
     if new and Pickup(new) then
-      PlaceAction(slot)
-      if ClearCursor then ClearCursor() end -- the old rank, swapped onto the cursor
-      changed = changed + 1
-      names[new.name] = new.rank
+      local held = not GetCursorInfo or GetCursorInfo() == "spell"
+      if held then
+        PlaceAction(slot)
+        changed = changed + 1
+        names[new.name] = new.rank
+      end
+      -- The old rank (swapped onto the cursor), or whatever didn't get picked up.
+      if ClearCursor then ClearCursor() end
     end
   end
   if changed > 0 then
@@ -116,6 +124,7 @@ function R.Apply(moves)
 end
 
 local function TryPending()
+  if pending and ns.db and ns.db.rankUp == false then pending = nil end
   if not pending or not CanChange() then return end
   local moves = pending
   pending = nil
@@ -123,12 +132,14 @@ local function TryPending()
 end
 
 -- Look at the spellbook again: anything whose best rank went up moves its buttons along.
+-- Only a rank you've just learned counts (not one the spellbook simply reported late), and only
+-- over a best rank that had a rank number.
 function R.Check()
-  local now = Best()
+  local now, ids = Best()
   if best and ns.db and ns.db.rankUp ~= false then
     for name, s in pairs(now) do
       local was = best[name]
-      if was and was.id ~= s.id and s.rank > was.rank then
+      if was and was.id ~= s.id and s.rank > was.rank and was.rank > 0 and not known[s.id] then
         pending = pending or {}
         pending[was.id] = s
         -- A button already queued for the old best now goes straight to this one.
@@ -136,7 +147,7 @@ function R.Check()
       end
     end
   end
-  best = now
+  best, known = now, ids
   TryPending()
 end
 
@@ -157,8 +168,8 @@ ev:SetScript("OnEvent", function(_, event)
   if event == "PLAYER_REGEN_ENABLED" or event == "CURSOR_CHANGED" then TryPending() else Queue() end
 end)
 
-ns.On("Login", function() best = Best() end)
+ns.On("Login", function() best, known = Best() end)
 
 -- For tests.
-function R._reset() best, pending = nil, nil end
+function R._reset() best, pending, known = nil, nil, {} end
 function R._pending() return pending end

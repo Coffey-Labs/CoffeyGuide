@@ -181,7 +181,7 @@ local DOT = "Interface\\AddOns\\" .. ADDON .. "\\Art\\Arrow\\pin_dot"
 local SHADE = "Interface\\AddOns\\" .. ADDON .. "\\Art\\Arrow\\pin_shade"
 local SPAWNS = {}           -- HereBeDragons owner for spawn pins
 local MAX_DOTS = 120        -- per objective and map (spread evenly over the list)
-local MAX_MINI = 60         -- minimap dots, nearest first
+local MAX_MINI = 30         -- minimap dots, nearest first
 local LINK = 70             -- yards: spawns closer than this share a shaded area
 local HBD = LibStub and LibStub("HereBeDragons-2.0", true)
 local dotPool, shadePool, spawnShown, shades = {}, {}, {}, {}
@@ -238,7 +238,7 @@ local function SpawnTooltip(pin)
   local verb = (i.kind == "kill" and "Kill") or (i.kind == "item" and "Collect") or (i.kind == "object" and "Use")
     or (i.kind == "explore" and "Go to") or "Objective"
   local text = verb .. ": " .. (i.name or "?")
-  local o = i.log
+  local o = ns.Spawns.LogFor(i.quest, i.index) -- counts as of now, not when the dots were drawn
   if o and o.need and o.need > 1 then text = text .. (" %d/%d"):format(o.have or 0, o.need) end
   GameTooltip:AddLine(text, 0.9, 0.9, 0.9)
   if i.source and i.source ~= i.name then
@@ -293,13 +293,27 @@ local function Shade(c)
   return f
 end
 
-local function ClearSpawns()
-  if Pins then Pins:RemoveAllWorldMapIcons(SPAWNS); Pins:RemoveAllMinimapIcons(SPAWNS) end
-  for _, f in ipairs(spawnShown) do
+local function Release(list)
+  for _, f in ipairs(list) do
     f:Hide(); f.info = nil
     if f.isShade then shadePool[#shadePool + 1] = f else dotPool[#dotPool + 1] = f end
   end
-  wipe(spawnShown); wipe(shades)
+  wipe(list)
+end
+
+local miniShown, miniAt = {}, nil -- minimap dots, and where you were when they were picked
+local dotInfos = {}               -- every world dot's info, to pick the minimap's from
+
+local function ClearMini()
+  if Pins then Pins:RemoveAllMinimapIcons(SPAWNS) end
+  Release(miniShown)
+  miniAt = nil
+end
+
+local function ClearSpawns()
+  if Pins then Pins:RemoveAllWorldMapIcons(SPAWNS) end
+  Release(spawnShown); wipe(shades); wipe(dotInfos)
+  ClearMini()
   spawnKey = nil
 end
 Q.ClearSpawns = ClearSpawns
@@ -330,48 +344,87 @@ sizer:SetScript("OnUpdate", function(_, e)
   Q.SizeShades()
 end)
 
-function Q.UpdateSpawns(force)
-  local S = ns.Spawns
-  local want = Pins and ns.db.questPins and ns.db.questSpawns ~= false and S and S.Available() and not QuestieRunning()
-  if not want then if spawnKey then ClearSpawns() end; return end
-  local open = S.Open()
-  local pmap = HBD and HBD:GetPlayerZone()
-  local keys = { tostring(pmap) }
-  for _, it in ipairs(open) do keys[#keys + 1] = it.quest .. ":" .. it.index end
-  local key = table.concat(keys, ",")
-  if key == spawnKey and not force then return end
-  ClearSpawns()
-  spawnKey = key
-  local px, py = nil, nil
-  if pmap and HBD then px, py = HBD:GetPlayerZonePosition() end
+-- Spawn groups don't depend on where you are: worked out once per objective and map.
+local clusterCache = setmetatable({}, { __mode = "k" })
+local function ClustersFor(e, map, pts)
+  local byMap = clusterCache[e]
+  if not byMap then byMap = {}; clusterCache[e] = byMap end
+  if not byMap[map] then
+    local w, h = HBD and HBD:GetZoneSize(map)
+    if not (w and h and w > 0 and h > 0) then w, h = 1000, 1000 end
+    byMap[map] = Q.Clusters(Sample(pts, 300), w, h)
+  end
+  return byMap[map]
+end
+
+-- Shaded areas under the dots, when the map knows that pin level.
+local function LevelType(name)
+  local m = WorldMapFrame and WorldMapFrame.pinFrameLevelsManager
+  local types = type(m) == "table" and m.frameLevelTypes
+  return type(types) == "table" and types[name] ~= nil and name or nil
+end
+
+-- The minimap shows the dots nearest you: picked again once you've walked a fair way.
+local MOVE = 80
+function Q.UpdateMiniSpawns(force)
+  if not (Pins and HBD) then return end
+  local pmap = HBD:GetPlayerZone()
+  local px, py = HBD:GetPlayerZonePosition()
+  if miniAt and not force and pmap == miniAt[1] and px and miniAt[2] then
+    local d = HBD.GetZoneDistance and HBD:GetZoneDistance(pmap, px, py, pmap, miniAt[2], miniAt[3])
+    if d and d < MOVE then return end
+  end
+  ClearMini()
+  miniAt = { pmap, px, py }
+  if not (pmap and px) then return end
+  local w, h = HBD:GetZoneSize(pmap)
+  if not (w and h and w > 0 and h > 0) then w, h = 1000, 1000 end
   local near = {}
-  for _, it in ipairs(open) do
-    local e = it.obj
-    local title = ns.logIDs[it.quest]
-    title = type(title) == "string" and title or "Quest"
-    for map, pts in pairs(e.points) do
-      local w, h = HBD and HBD:GetZoneSize(map)
-      if not (w and h and w > 0 and h > 0) then w, h = 1000, 1000 end
-      local shown = Sample(pts, MAX_DOTS)
-      for _, c in ipairs(Q.Clusters(Sample(pts, 300), w, h)) do
-        Pins:AddWorldMapIconMap(SPAWNS, Shade(c), map, c.x, c.y, 0)
-      end
-      for _, p in ipairs(shown) do
-        local info = { quest = it.quest, title = title, kind = e.kind, name = e.name, source = p[3], log = it.log,
-          map = map, x = p[1], y = p[2] }
-        Pins:AddWorldMapIconMap(SPAWNS, Dot(info, true), map, p[1], p[2], 0)
-        if map == pmap and px then
-          local dx, dy = (p[1] - px) * w, (p[2] - py) * h
-          near[#near + 1] = { d = dx * dx + dy * dy, info = info }
-        end
-      end
+  for _, info in ipairs(dotInfos) do
+    if info.map == pmap then
+      local dx, dy = (info.x - px) * w, (info.y - py) * h
+      near[#near + 1] = { d = dx * dx + dy * dy, info = info }
     end
   end
   table.sort(near, function(a, b) return a.d < b.d end)
   for i = 1, math.min(MAX_MINI, #near) do
     local info = near[i].info
-    Pins:AddMinimapIconMap(SPAWNS, Dot(info, false), info.map, info.x, info.y, false, false)
+    local pin = Dot(info, false)
+    table.remove(spawnShown) -- Dot() listed it with the world pins; it belongs with the minimap's
+    miniShown[#miniShown + 1] = pin
+    Pins:AddMinimapIconMap(SPAWNS, pin, info.map, info.x, info.y, false, false)
   end
+end
+
+function Q.UpdateSpawns(force)
+  local S = ns.Spawns
+  local want = Pins and ns.db.questPins and ns.db.questSpawns ~= false and S and S.Available() and not QuestieRunning()
+  if not want then if spawnKey then ClearSpawns() end; return end
+  local open = S.Open()
+  local keys = {}
+  for _, it in ipairs(open) do keys[#keys + 1] = it.quest .. ":" .. it.index end
+  local key = table.concat(keys, ",")
+  if key == spawnKey and not force then Q.UpdateMiniSpawns(); return end
+  ClearSpawns()
+  spawnKey = key
+  local shadeLevel = LevelType("PIN_FRAME_LEVEL_MAP_HIGHLIGHT")
+  for _, it in ipairs(open) do
+    local e = it.obj
+    local title = ns.logIDs[it.quest]
+    title = type(title) == "string" and title or "Quest"
+    for map, pts in pairs(e.points) do
+      for _, c in ipairs(ClustersFor(e, map, pts)) do
+        Pins:AddWorldMapIconMap(SPAWNS, Shade(c), map, c.x, c.y, 0, shadeLevel)
+      end
+      for _, p in ipairs(Sample(pts, MAX_DOTS)) do
+        local info = { quest = it.quest, index = it.index, title = title, kind = e.kind, name = e.name, source = p[3],
+          map = map, x = p[1], y = p[2] }
+        dotInfos[#dotInfos + 1] = info
+        Pins:AddWorldMapIconMap(SPAWNS, Dot(info, true), map, p[1], p[2], 0)
+      end
+    end
+  end
+  Q.UpdateMiniSpawns(true)
   Q.SizeShades()
 end
 
@@ -498,6 +551,10 @@ end
 ---------------------------------------------------------------------------
 -- Wiring
 ---------------------------------------------------------------------------
+if C_Timer and C_Timer.NewTicker then
+  C_Timer.NewTicker(2, function() if spawnKey then pcall(Q.UpdateMiniSpawns) end end)
+end
+
 ns.On("Login", function()
   InstallTooltip()
   if WorldMapFrame and WorldMapFrame.HookScript then

@@ -206,9 +206,12 @@ local function Undock()
   ns.db.questListDocked = false
   frame:SetParent(UIParent)
   frame:SetScale(ns.db.scale or 1)
+  frame:SetWidth(WIDTH_FLOAT)
+  frame:SetClampedToScreen(true)
   local u = frame:GetEffectiveScale()
   frame:ClearAllPoints()
   if x then frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x * s / u, top * s / u) end
+  Skin()
 end
 
 function L.Place()
@@ -231,7 +234,7 @@ function L.Place()
     else
       -- Where the game's own list sits (it may be hidden by now, but it keeps its place), else
       -- the right side of the screen under the minimap.
-      local g = _G.ObjectiveTrackerFrame or _G.QuestWatchFrame or _G.WatchFrame
+      local g = _G.QuestWatchFrame or _G.WatchFrame or _G.ObjectiveTrackerFrame -- as GameWatch() picks it
       local gr, gt = g and g.GetRight and g:GetRight(), g and g.GetTop and g:GetTop()
       local us, gs = UIParent:GetEffectiveScale(), g and g.GetEffectiveScale and g:GetEffectiveScale()
       local sw, sh = UIParent:GetWidth(), UIParent:GetHeight()
@@ -249,13 +252,16 @@ function L.Place()
 end
 
 -- Drag it by any part while unlocked (it pops out of the tracker if docked).
-local lastDrag = 0
+local lastDrag, moving = 0, false
 local function DragStart()
   if ns.db.lock then ns.LockedHint(); return end
   if Docked() then Undock() end
+  moving = true
   frame:StartMoving()
 end
 local function DragStop()
+  if not moving then return end -- locked: nothing moved, nothing to save
+  moving = false
   frame:StopMovingOrSizing()
   lastDrag = GetTime()
   local p, _, rp, x, y = frame:GetPoint(); ns.db.questListPos = { p, rp, x, y }
@@ -443,6 +449,7 @@ function L.Refresh()
   end
   local hidden = #lines - (offset + shown)
   L.overflow = hidden > 0
+  frame:EnableMouseWheel(L.overflow or offset > 0) -- else the camera zooms as usual over it
   if hidden > 0 or offset > 0 then
     frame.more:SetText(("|cff808080%s%s|r"):format(offset > 0 and ("\226\150\178 " .. offset .. " above  ") or "",
       hidden > 0 and ("\226\150\188 " .. hidden .. " more (scroll)") or ""))

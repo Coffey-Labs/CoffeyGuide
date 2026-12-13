@@ -1195,8 +1195,10 @@ if qRows.id then
   assert(ql:GetParent() == trackerF and ql.skin._shown, "right-click the header: docked, with the panel")
   ql.head._scripts.OnClick(ql.head, "RightButton")
   assert(ql:GetParent() == UIParent and not ql.skin._shown, "and back to its own window")
-  -- Dragging: only when unlocked, and the drop isn't taken as a click.
-  ns.db.lock = true; ql._scripts.OnDragStart(ql); ns.db.lock = false
+  -- Dragging: only when unlocked, and the drop isn't taken as a click. A locked drag saves nothing.
+  ns.db.questListPos = nil
+  ns.db.lock = true; ql._scripts.OnDragStart(ql); ql._scripts.OnDragStop(ql); ns.db.lock = false
+  assert(ns.db.questListPos == nil, "locked: no position saved")
   ql._scripts.OnDragStart(ql); ql._scripts.OnDragStop(ql)
   assert(ns.db.questListPos, "dragged: its place is saved")
   ns.Fire("ResetPosition"); assert(ns.db.questListPos == nil, "reset positions: back to the default spot"); print("quest list window: own, docked, drag, reset")
@@ -1259,6 +1261,13 @@ do
   fire("SPELLS_CHANGED")
   assert(ACTIONS[1][2] == 8406, "setting off: left alone")
   ns.db.rankUp = true
+  -- The spellbook reporting ranks late (no rank text at first) is not a new rank.
+  local noRanks = true
+  GetSpellBookItemName = function(i) return BOOK[i][1], (not noRanks) and BOOK[i][3] or "" end
+  ACTIONS[2] = { "spell", 116 }
+  R._reset(); R.Check()
+  noRanks = false; fire("SPELLS_CHANGED")
+  assert(ACTIONS[2][2] == 116 and ACTIONS[1][2] == 8406, "ranks showing up late move nothing")
   InCombatLockdown = function() return false end
   GetNumSpellTabs, GetSpellTabInfo, GetSpellBookItemName, GetSpellBookItemInfo = nil, nil, nil, nil
   GetActionInfo, PickupSpell, PlaceAction, ClearCursor, GetCursorInfo = nil, nil, nil, nil, nil

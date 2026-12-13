@@ -171,16 +171,21 @@ end
 
 -- The log's objective for a QuestieDB objective, by name (the log says "Mottled Boar slain" or
 -- "Boar Tusk: 3/8"; QuestieDB has the mob or item name).
-local function LogObjective(qid, e, index, count)
+-- (By name only: QuestieDB lists objectives in its own order, not the log's.)
+local function LogObjective(qid, e)
   local list = ns.logObjectives[qid]
-  if not list or not e.name then return nil end
+  if not list or not e or not e.name or e.name == "" then return nil end
   local n = e.name:lower()
   for _, o in ipairs(list) do
     local on = o.name and o.name:lower()
-    if on and (on == n or on:find(n, 1, true) or n:find(on, 1, true) or Singular(on) == Singular(n)) then return o end
+    if on and on ~= "" and (on == n or on:find(n, 1, true) or n:find(on, 1, true) or Singular(on) == Singular(n)) then return o end
   end
-  -- Same number of objectives both ways: they line up in order.
-  if #list == count then return list[index] end
+end
+
+-- The log's objective for a quest's index-th QuestieDB objective, as it is now.
+function S.LogFor(qid, index)
+  local list = qid and S.ForQuest(qid)
+  return list and LogObjective(qid, list[index])
 end
 
 -- The objectives of quests in your log still to do, with their spawns. Ready, skipped and
@@ -193,7 +198,7 @@ function S.Open()
     if not skip[qid] and not ns.QuestReady(qid) then
       local list = S.ForQuest(qid)
       for i, e in ipairs(list or {}) do
-        local o = LogObjective(qid, e, i, #list)
+        local o = LogObjective(qid, e)
         if not (o and o.done) then out[#out + 1] = { quest = qid, index = i, obj = e, log = o } end
       end
     end
