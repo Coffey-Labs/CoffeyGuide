@@ -111,6 +111,7 @@ Cloning this repository straight into `AddOns/` works too.
 | `/cguide next`, `/cguide prev` | Move between route steps |
 | `/cguide check` | Check off the current objective |
 | `/cguide compact` | Switch the tracker between compact and full |
+| `/cguide lock`, `/cguide unlock` | Lock the tracker, arrow, quest list and popups in place (also in the tracker's ⋯ menu) |
 | `/cguide welcome` | Show the welcome panel again |
 | `/cguide wp` | Point the arrow at the current objective |
 | `/way [zone] x y [note]` | Point the arrow anywhere (`/cguide way ...` if another addon owns `/way`); `/way clear` |

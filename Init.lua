@@ -130,3 +130,21 @@ function ns.UseBagItem(bag, slot)
   local f = (C_Container and C_Container.UseContainerItem) or UseContainerItem
   if f then f(bag, slot) end
 end
+
+-- Lock the tracker, arrow, quest list and popups in place (or unlock them). From the ⋯ menu,
+-- /cguide lock|unlock, or Settings.
+function ns.ToggleLock(on)
+  if on == nil then on = not ns.db.lock end
+  ns.db.lock = on and true or false
+  ns.Print(on and "Locked in place. Unlock from the tracker's menu (the three dots) or /cguide unlock."
+    or "Unlocked: drag the tracker, arrow or quest list to move them.")
+  ns.Fire("SettingsChanged")
+end
+
+-- Dragging something locked: say how to unlock it (once a session), or it just seems stuck.
+local lockHinted = false
+function ns.LockedHint()
+  if lockHinted then return end
+  lockHinted = true
+  ns.Print("That's locked. Unlock it from the tracker's menu (the three dots) or with /cguide unlock.")
+end

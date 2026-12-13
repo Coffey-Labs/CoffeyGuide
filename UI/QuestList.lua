@@ -25,13 +25,7 @@ local function DiffColor(level)
   return ("|cff%02x%02x%02x"):format(c.r * 255, c.g * 255, c.b * 255)
 end
 
-local function LogIndex(id)
-  local n = GetNumQuestLogEntries and GetNumQuestLogEntries() or 0
-  for i = 1, n do
-    local _, _, _, isHeader, _, _, _, qid = GetQuestLogTitle(i)
-    if not isHeader and qid == id then return i end
-  end
-end
+local function LogIndex(id) return ns.QuestLogIndex(id) end
 
 -- Quests the stop you're on works on get a mark, so you can tell them from the rest.
 local function CurrentQuests()
@@ -129,6 +123,8 @@ local function LinkQuest(id)
 end
 
 local function OpenLog(id)
+  if QuestMapFrame_OpenToQuestDetails and not QuestLogFrame then QuestMapFrame_OpenToQuestDetails(id); return end
+  if C_QuestLog and C_QuestLog.SetSelectedQuest then C_QuestLog.SetSelectedQuest(id) end
   local i = LogIndex(id)
   if i and SelectQuestLogEntry then SelectQuestLogEntry(i) end
   if QuestLogFrame and ShowUIPanel then ShowUIPanel(QuestLogFrame)
@@ -277,7 +273,7 @@ local function Create()
   frame.head:RegisterForDrag("LeftButton")
   frame.head:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   frame.head:SetScript("OnDragStart", function()
-    if ns.db.lock then return end
+    if ns.db.lock then ns.LockedHint(); return end
     if Docked() then Undock() end
     frame:StartMoving()
   end)
@@ -321,7 +317,8 @@ end
 -- when combat ends.
 local watchHooked, weHid = false, false
 local function GameWatch()
-  return _G.QuestWatchFrame or _G.WatchFrame
+  -- Classic: QuestWatchFrame. Wrath-era: WatchFrame. Modern clients (WoW Forever): ObjectiveTrackerFrame.
+  return _G.QuestWatchFrame or _G.WatchFrame or _G.ObjectiveTrackerFrame
 end
 function L.UpdateGameWatch()
   local w = GameWatch()
@@ -329,22 +326,26 @@ function L.UpdateGameWatch()
   local function ours() return ns.db.questList and ns.db.hideQuestWatch and frame and frame:IsVisible() end
   if not watchHooked then
     watchHooked = true
-    hooksecurefunc(w, "Show", function(self)
-      if ours() and not InCombatLockdown() then weHid = true; self:Hide() end
-    end)
+    local function again(self)
+      if ours() and self:IsShown() and not InCombatLockdown() then weHid = true; self:Hide() end
+    end
+    hooksecurefunc(w, "Show", again)
+    if w.SetShown then hooksecurefunc(w, "SetShown", again) end
   end
   if InCombatLockdown() then return end
   if ours() then
     if w:IsShown() then weHid = true; w:Hide() end
   elseif weHid then
     weHid = false
-    if (GetNumQuestWatches and GetNumQuestWatches() or 0) > 0 then w:Show() end
+    local watches = (GetNumQuestWatches and GetNumQuestWatches())
+      or (C_QuestLog and C_QuestLog.GetNumQuestWatches and C_QuestLog.GetNumQuestWatches()) or 0
+    if watches > 0 or _G.ObjectiveTrackerFrame == w then w:Show() end
   end
 end
 
 function L.Refresh()
   if not (frame and ns.db) then return end
-  local any = (GetNumQuestLogEntries and GetNumQuestLogEntries() or 0) > 0 and next(ns.logIDs) ~= nil
+  local any = next(ns.logIDs) ~= nil
   if not ns.db.questList or not any then
     frame:Hide(); L.UpdateGameWatch(); return
   end

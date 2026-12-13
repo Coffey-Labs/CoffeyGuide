@@ -371,29 +371,49 @@ function ns.TipsForLevel(level)
   return out
 end
 
+-- Every quest log entry, on clients with the old global functions or only C_QuestLog (WoW
+-- Forever). { index, title, header, id, level, group, complete = true|false, failed }.
+function ns.QuestLogEntries()
+  local list = {}
+  local Q = C_QuestLog
+  if GetNumQuestLogEntries and GetQuestLogTitle then
+    for i = 1, GetNumQuestLogEntries() or 0 do
+      local t, lvl, grp, h, _, comp, _, qid = GetQuestLogTitle(i)
+      if t then
+        list[#list + 1] = { index = i, title = t, header = h and true or false, id = qid,
+          level = tonumber(lvl), group = tonumber(grp), complete = (comp == 1 or comp == true), failed = (comp == -1) }
+      end
+    end
+  elseif Q and Q.GetNumQuestLogEntries and Q.GetInfo then
+    for i = 1, (Q.GetNumQuestLogEntries()) or 0 do
+      local info = Q.GetInfo(i)
+      if info and info.title and not info.isHidden then
+        local id = info.questID
+        if id == 0 then id = nil end
+        local comp = info.isComplete
+        if comp == nil and id and not info.isHeader then
+          comp = (Q.IsComplete and Q.IsComplete(id)) or (Q.ReadyForTurnIn and Q.ReadyForTurnIn(id)) or false
+        end
+        list[#list + 1] = { index = i, title = info.title, header = info.isHeader and true or false, id = id,
+          level = tonumber(info.level), group = tonumber(info.suggestedGroup),
+          complete = (comp == 1 or comp == true), failed = (comp == -1) or (id and not info.isHeader and Q.IsFailed and Q.IsFailed(id)) or false }
+      end
+    end
+  end
+  return list
+end
+
 local function ScanQuestLog()
   ns.Invalidate()
   wipe(ns.activeQuests); wipe(ns.logIDs); wipe(ns.logInfo)
   ns.logCount = 0
-  local num = (GetNumQuestLogEntries and GetNumQuestLogEntries())
-           or (C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetNumQuestLogEntries()) or 0
-  for i = 1, num do
-    local title, isHeader, id, level, group
-    if GetQuestLogTitle then
-      local t, lvl, grp, h, _, _, _, qid = GetQuestLogTitle(i)
-      title, isHeader, id, level, group = t, h, qid, lvl, grp
-    elseif C_QuestLog and C_QuestLog.GetInfo then
-      local info = C_QuestLog.GetInfo(i)
-      if info then
-        title, isHeader, id, level, group = info.title, info.isHeader, info.questID, info.level, info.suggestedGroup
-      end
-    end
-    if title and not isHeader then
+  for _, e in ipairs(ns.QuestLogEntries()) do
+    if not e.header then
       ns.logCount = ns.logCount + 1
-      ns.activeQuests[title] = true
-      if id then
-        ns.logIDs[id] = title
-        ns.logInfo[id] = { index = i, level = tonumber(level), group = tonumber(group) }
+      ns.activeQuests[e.title] = true
+      if e.id then
+        ns.logIDs[e.id] = e.title
+        ns.logInfo[e.id] = { index = e.index, level = e.level, group = e.group }
       end
     end
   end
@@ -914,6 +934,7 @@ SlashCmdList.COFFEYGUIDE = function(msg)
   elseif msg == "talentdebug" then ns.TalentDebug()
   elseif msg == "welcome" then ns.Fire("ShowWelcome", true)
   elseif msg == "compact" then ns.Fire("ToggleCompact")
+  elseif msg == "lock" or msg == "unlock" then ns.ToggleLock(msg == "lock")
   elseif msg == "check" then ns.CheckCurrent()
   elseif msg == "pace" then
     local step = ns.route[ns.CurrentIndex()]
@@ -926,7 +947,7 @@ SlashCmdList.COFFEYGUIDE = function(msg)
     Print("Coffey's Leveling Guide is free. To support Coffey Labs: " .. ns.SUPPORT); ns.ShowLink(ns.SUPPORT)
   else
     Print("/cguide - show/hide tracker   /cguide guide | talents | spec | gear | prof | quests | gold | dungeons | settings")
-    Print("/cguide next | prev | check | compact | list   /cguide wp - arrow to this objective   /cguide way x y [note]   /cguide pace   /cguide sync   /cguide welcome")
+    Print("/cguide next | prev | check | compact | list | lock | unlock   /cguide wp - arrow to this objective   /cguide way x y [note]   /cguide pace   /cguide sync   /cguide welcome")
     Print("/cguide reset   /cguide resetpos   /cguide talentdebug   /cguide support")
   end
 end

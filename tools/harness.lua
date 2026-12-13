@@ -64,6 +64,10 @@ function hooksecurefunc(a, b, c)
   if type(a) == "string" and type(_G[a]) == "function" then
     local orig, post = _G[a], b
     _G[a] = function(...) local r = { orig(...) }; post(...); return unpack(r) end
+  elseif type(a) == "table" and type(b) == "string" and rawget(a, "_name") ~= nil then
+    -- A mock frame's method: wrap it on the frame itself.
+    local orig, post = a[b], c
+    rawset(a, b, function(...) local r = { orig(...) }; post(...); return unpack(r) end)
   end
 end
 function TakeTaxiNode() end
@@ -132,6 +136,20 @@ C_QuestLog = { IsQuestFlaggedCompleted = function(id) return completed[id] or fa
   GetAllCompletedQuestIDs = function() local t = {} for id in pairs(completed) do t[#t+1] = id end return t end,
   GetTitleForQuestID = function(id) return QNAMES[id] end }
 QNAMES = {}
+
+-- QUEST_API=c: WoW Forever style, only C_QuestLog (no GetNumQuestLogEntries / GetQuestLogTitle).
+if os.getenv("QUEST_API") == "c" then
+  GetNumQuestLogEntries, GetQuestLogTitle = nil, nil
+  C_QuestLog.GetNumQuestLogEntries = function() return #questLog, #questLog end
+  C_QuestLog.GetInfo = function(i)
+    local q = questLog[i]
+    return q and { title = q[1], questID = q[2], level = q[4] or 1, suggestedGroup = q[5], isHeader = false, questLogIndex = i }
+  end
+  C_QuestLog.IsComplete = function(id)
+    for _, q in ipairs(questLog) do if q[2] == id then return q[3] and true or false end end
+    return false
+  end
+end
 
 -- Talent trees built from the class's builds so names resolve.
 local env = { ns = nil }
@@ -946,6 +964,7 @@ local TIPS = {
   ["item:3003"] = { { leftText = "Cap", leftColor = WHITE }, { leftText = "Head", leftColor = WHITE, rightText = "Cloth", rightColor = WHITE } },
   ["item:3004"] = { { leftText = "Cap", leftColor = WHITE }, { leftText = "Requires Level 99", leftColor = RED }, { leftText = "Durability 0 / 40", leftColor = RED } },
 }
+
 C_TooltipInfo = { GetHyperlink = function(l) return TIPS[l] and { lines = TIPS[l] } or { lines = { { leftText = "x" }, { leftText = "y" } } } end }
 assert(not ns.Gear.Usable("item:3002"), "an item for another class isn't usable")
 assert(ns.Gear.Usable("item:3003"), "a plain cloth cap is")
@@ -1075,6 +1094,18 @@ if qRows.id then
   for _, sp in ipairs(ns.QuestMap.Specs()) do if sp.id == id then kinds[sp.kind] = sp end end
   assert(kinds.turnin and kinds.turnin.ready and not kinds.area, "ready: a gold ?, no objective ring")
   ns.QuestList.Lines(); ns.Fire("Refresh")
+  -- The game's own tracker (ObjectiveTrackerFrame on this client) hides while ours shows, and
+  -- comes back when ours goes.
+  if not _G.QuestWatchFrame and not _G.WatchFrame then
+    local otf = CreateFrame("Frame", "ObjectiveTrackerFrame"); otf:Show()
+    ns.QuestList.UpdateGameWatch()
+    assert(not otf._shown, "the game's objective tracker hides while our list shows"); print("game tracker hidden and restored")
+    otf:Show(); assert(not otf._shown, "and stays hidden when the game shows it again")
+    ns.db.questList = false; ns.Fire("SettingsChanged"); ns.QuestList.Refresh()
+    assert(otf._shown, "our list off: the game's tracker is back")
+    ns.db.questList = true; ns.QuestList.Refresh()
+    _G.ObjectiveTrackerFrame = nil
+  end
   -- Fold, toggle off, and the setting brings the game's list back.
   ns.char.qlFolded = true; ns.QuestList.Refresh(); ns.char.qlFolded = nil
   ns.Fire("ToggleQuestList"); assert(not ql._shown, "toggled off"); ns.Fire("ToggleQuestList")
@@ -1082,6 +1113,13 @@ if qRows.id then
   OBJECTIVES = {}; questLog = {}; fire("QUEST_LOG_UPDATE")
 end
 SlashCmdList.COFFEYGUIDE("list"); SlashCmdList.COFFEYGUIDE("list")
+-- Lock from the menu or the slash command; dragging while locked says how to unlock.
+local wasLock = ns.db.lock
+SlashCmdList.COFFEYGUIDE("lock"); assert(ns.db.lock == true, "/cguide lock")
+arrowF._scripts.OnDragStart(arrowF)
+SlashCmdList.COFFEYGUIDE("unlock"); assert(ns.db.lock == false, "/cguide unlock")
+ns.ToggleLock(); assert(ns.db.lock == true, "the menu's toggle locks"); ns.ToggleLock(); assert(ns.db.lock == false)
+ns.db.lock = wasLock
 SlashCmdList.COFFEYGUIDE("way 40 60")
 
 ns.QuestItemButton = realItemButton

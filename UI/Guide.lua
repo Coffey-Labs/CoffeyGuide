@@ -614,7 +614,8 @@ local SECTIONS = {
     { "instanceHide", "Compact in dungeons, hidden in raids and battlegrounds" },
     { "mouseoverFade", "Fade the tracker until you mouse over it" },
     { "toasts", "Level-up popups (talent, new spells, next step)" },
-    { "lock", "Lock the tracker, arrow and popup in place" },
+    { "lock", "Lock the tracker, arrow, quest list and popups in place",
+      "Also from the tracker's menu (the three dots), or /cguide lock and /cguide unlock." },
   } },
   { "Route and detection", {
     { "suggest", "Offer to jump ahead when your quest log shows you're further along",

@@ -509,9 +509,8 @@ end
 ---------------------------------------------------------------------------
 function ns.QuestLogSnapshot()
   local groups, header = {}, nil
-  local num = (GetNumQuestLogEntries and GetNumQuestLogEntries()) or 0
-  for i = 1, num do
-    local title, level, _, isHeader, _, isComplete, _, id = GetQuestLogTitle(i)
+  for _, e in ipairs(ns.QuestLogEntries()) do
+    local i, title, level, isHeader, id = e.index, e.title, e.level, e.header, e.id
     if isHeader then
       header = { name = title, quests = {} }
       groups[#groups + 1] = header
@@ -529,7 +528,7 @@ function ns.QuestLogSnapshot()
         end
       end
       header.quests[#header.quests + 1] = { title = title, level = level, id = id,
-        complete = (isComplete == 1 or isComplete == true), failed = (isComplete == -1), objectives = objectives }
+        complete = e.complete, failed = e.failed, objectives = objectives }
     end
   end
   return groups
@@ -538,11 +537,10 @@ end
 function ns.ScanLogCompletion()
   ns.Invalidate()
   wipe(ns.logComplete); wipe(ns.logObjectives)
-  local num = (GetNumQuestLogEntries and GetNumQuestLogEntries()) or 0
-  for i = 1, num do
-    local _, _, _, isHeader, _, isComplete, _, id = GetQuestLogTitle(i)
-    if not isHeader and id then
-      if isComplete == 1 or isComplete == true then ns.logComplete[id] = true end
+  for _, e in ipairs(ns.QuestLogEntries()) do
+    local i, id = e.index, e.id
+    if not e.header and id then
+      if e.complete then ns.logComplete[id] = true end
       local list = {}
       local objs = C_QuestLog and C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(id)
       if type(objs) == "table" and #objs > 0 then

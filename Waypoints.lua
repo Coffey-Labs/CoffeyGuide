@@ -189,7 +189,7 @@ local function CreateArrow()
   arrow:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   arrow:SetClampedToScreen(true)
   arrow:SetScript("OnDragStart", function(self)
-    if ns.db.lock then return end
+    if ns.db.lock then ns.LockedHint(); return end
     if Docked() then Undock(self) end
     self:StartMoving()
   end)
