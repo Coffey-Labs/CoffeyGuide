@@ -642,8 +642,10 @@ local SECTIONS = {
     { "hideQuestWatch", "Hide the game's quest watch list while the quest list shows" },
     { "questPins", "Quest pins on the world map and minimap",
       "! where this stop picks up quests, ? where quests in your log are handed in (gold when ready), and a ring over each objective you still need." },
-    { "questSpawns", "Mob and object spawns on the map (needs QuestieDB)",
-      "A dot for every spawn of the mobs, objects and item drops your open objectives need, with a shaded area over each group, from the QuestieDB addon when it's enabled (Questie itself can stay off). Click a dot for the arrow." },
+    { "questSpawns", "Mob and object spawns on the map (needs QuestieDB)", function()
+      return { "A dot for every spawn of the mobs, objects and item drops your open objectives need, with a shaded area over each group, from the QuestieDB addon (Questie itself can stay off). Click a dot for the arrow.",
+        " ", ns.Spawns.StatusText() }
+    end },
     { "mobTooltips", "Quest objectives in mob tooltips", "Which quest a mob counts for, and how many you still need." },
   } },
   { "Waypoints", {

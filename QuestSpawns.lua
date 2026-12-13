@@ -30,6 +30,34 @@ function S._reset() tried, lib, areaMap = nil, nil, nil; wipe(cache) end
 -- Is spawn data there? (QuestieDB installed, enabled and new enough.)
 function S.Available() return Lib() ~= nil end
 
+-- Why there are (no) spawns: "ok", "questie" (Questie runs and draws its own), "missing" (not
+-- installed), "disabled" (turned off in the AddOns list) or "old" (too old for contract 6).
+local function AddOnLoaded(name)
+  local f = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+  return f and f(name) and true or false
+end
+S.AddOnLoaded = AddOnLoaded
+
+function S.Status()
+  if Lib() then return AddOnLoaded("Questie") and "questie" or "ok" end
+  if AddOnLoaded("QuestieDB") then return "old" end
+  local info = (C_AddOns and C_AddOns.GetAddOnInfo) or GetAddOnInfo
+  if info then
+    local ok, name, _, _, _, reason = pcall(info, "QuestieDB")
+    if ok and name and reason ~= "MISSING" then return "disabled" end
+  end
+  return "missing"
+end
+
+local STATUS = {
+  ok = "|cff4cd94cQuestieDB is enabled: spawn dots are on.|r",
+  questie = "|cff9a9a9aQuestie is running, so it draws the spawns itself.|r",
+  missing = "|cffffb84dQuestieDB isn't installed.|r Get the QuestieDB addon (its Forever file) from CurseForge, or the QuestieDB folder from Questie's GitHub release. Questie itself isn't needed.",
+  disabled = "|cffffb84dQuestieDB is installed but turned off.|r Tick it in the AddOns list on the character screen.",
+  old = "|cffffb84dThis QuestieDB is too old.|r Update it to the newest version.",
+}
+function S.StatusText() return STATUS[S.Status()] end
+
 -- QuestieDB's spawns are by area ID; the map pins want UI map IDs. Its zone table is Lua source
 -- in a string (or a table): decode it once, overrides on top.
 local function Decode(v)

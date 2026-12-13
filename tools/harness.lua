@@ -1143,6 +1143,13 @@ if qRows.id then
   OBJECTIVES[id] = { { text = "Hexed Troll slain: 3/8", finished = false, numFulfilled = 3, numRequired = 8 } }
   questLog = { { rows.turnin.quest[1], id } }; fire("QUEST_LOG_UPDATE")
   assert(select(1, spawnPins()) == 0, "no QuestieDB: no spawn dots")
+  -- Without it, the setting and the objective ring say why and where to get it.
+  assert(ns.Spawns.Status() == "missing" and ns.Spawns.StatusText():find("CurseForge"), "not installed: where to get it")
+  C_AddOns = { GetAddOnInfo = function(n) return n, n, "", false, "DISABLED" end, IsAddOnLoaded = function() return false end }
+  ns.Spawns._reset(); assert(ns.Spawns.Status() == "disabled" and ns.Spawns.StatusText():find("AddOns list"), "turned off: tick it")
+  C_AddOns.IsAddOnLoaded = function(n) return n == "QuestieDB" end
+  ns.Spawns._reset(); assert(ns.Spawns.Status() == "old", "loaded but no GetLibQuestieDB: too old")
+  C_AddOns = nil; ns.Spawns._reset()
   GetLibQuestieDB = function(contract, addon)
     assert(contract == 6 and addon == "CoffeyGuide", "asks for contract 6 by our name")
     return {
@@ -1162,11 +1169,13 @@ if qRows.id then
   assert(d == 4 and sh == 2, ("4 spawns as dots (no unknown spot), 2 shaded groups: %d dots, %d shades"):format(d, sh))
   assert(mi == 4, "the nearest dots on the minimap")
   ns.QuestMap.SizeShades()
+  assert(ns.Spawns.Status() == "ok", "enabled: ok")
   local nl = ns.QuestMap.NpcLines("Creature-0-3110-0-12-7001-0000ABCD")
   assert(nl and nl[1].title == rows.turnin.quest[1] and nl[1].objectives[1].have == 3, "tooltip by creature ID")
   assert(ns.QuestMap.NpcLines("Creature-0-3110-0-12-7002-0000ABCD") == nil, "another creature: nothing")
   C_AddOns = { IsAddOnLoaded = function(n) return n == "Questie" end }
   ns.QuestMap.Update(true); assert(select(1, spawnPins()) == 0, "Questie running: it draws its own")
+  assert(ns.Spawns.Status() == "questie", "and the setting says so")
   C_AddOns = nil
   ns.db.questSpawns = false; ns.QuestMap.Update(true); assert(select(1, spawnPins()) == 0, "setting off: none")
   ns.db.questSpawns = true

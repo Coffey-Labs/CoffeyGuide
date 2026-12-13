@@ -91,6 +91,11 @@ local function PinTooltip(pin)
   if i.row and i.kind == "area" then
     local text = ns.SubText(i.row):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
     GameTooltip:AddLine(text, 0.75, 0.75, 0.75, true)
+    -- Without QuestieDB this ring is all there is: say how to get a dot for every spawn.
+    local st = ns.db.questSpawns ~= false and ns.Spawns and ns.Spawns.Status()
+    if st and st ~= "ok" and st ~= "questie" then
+      GameTooltip:AddLine("For a dot at every spawn: " .. ns.Spawns.StatusText(), 0.6, 0.6, 0.6, true)
+    end
   end
   if i.step and i.step.title then GameTooltip:AddLine(i.step.title, 0.55, 0.55, 0.55) end
   if pin.world then GameTooltip:AddLine("Click: arrow here", 0.5, 0.5, 0.5) end
@@ -182,10 +187,7 @@ local HBD = LibStub and LibStub("HereBeDragons-2.0", true)
 local dotPool, shadePool, spawnShown, shades = {}, {}, {}, {}
 local spawnKey
 
-local function QuestieRunning()
-  local f = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
-  return f and f("Questie") and true or false
-end
+local function QuestieRunning() return ns.Spawns.AddOnLoaded("Questie") end
 
 local function Sample(pts, max)
   if #pts <= max then return pts end
