@@ -317,7 +317,7 @@ end
 
 local function ItemTitle(it)
   if it.id then
-    local name, link, quality = GetItemInfo(it.id)
+    local name, link, quality = ns.ItemInfo(it.id)
     if quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality] then
       return ITEM_QUALITY_COLORS[quality].hex .. (name or it.item) .. "|r", link
     end

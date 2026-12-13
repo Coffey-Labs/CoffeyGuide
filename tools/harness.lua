@@ -64,9 +64,10 @@ function IsShiftKeyDown() return false end
 function GetQuestDifficultyColor() return { r = 1, g = 1, b = 0 } end
 CLASS_ICON_TCOORDS = setmetatable({}, { __index = function() return { 0, 0.25, 0, 0.25 } end })
 ITEM_QUALITY_COLORS = {}
-function GetItemInfo() return nil end
+-- Like WoW Forever: no global GetItemInfo, only C_Item.GetItemInfo.
+GetItemInfo = nil
 C_Item = { RequestLoadItemDataByID = function() end, GetItemIconByID = function() return 134400 end,
-           GetItemCount = function() return 0 end }
+           GetItemCount = function() return 0 end, GetItemInfo = function() return nil end }
 function IsEquippedItem() return false end
 function GetInventoryItemLink(_, slot) return slot == 16 and "item:1001" or (slot == 1 and "item:1002" or nil) end
 local ITEMS = { ["item:1001"] = { "INVTYPE_2HWEAPON", 2, 8, { ITEM_MOD_STRENGTH_SHORT = 5, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 10 } },

@@ -15,7 +15,7 @@ local function SellGreys()
     for slot = 1, NumSlots(bag) do
       local info = C_Container and C_Container.GetContainerItemInfo and C_Container.GetContainerItemInfo(bag, slot)
       if info and info.quality == 0 and not info.hasNoValue and info.hyperlink then
-        local price = select(11, GetItemInfo(info.hyperlink)) or 0
+        local price = select(11, ns.ItemInfo(info.hyperlink)) or 0
         if price > 0 then
           total = total + price * (info.stackCount or 1)
           count = count + 1
