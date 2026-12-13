@@ -642,7 +642,7 @@ local SECTIONS = {
     { "autoRepair", "Repair at vendors" },
   } },
   { "Accessibility, chat and add-ons", {
-    { "accentGold", "Gold accent color instead of your class color" },
+    { "accentGold", "Gold accent color instead of your class or theme color" },
     { "colorblind", "Colorblind-friendly colors (blue for done, orange for problems)" },
     { "quiet", "Fewer chat messages (no login line, no level-up text when popups are on)" },
     { "useQuestie", "Use Questie's database (if installed) for quest NPC locations" },
@@ -667,9 +667,6 @@ function ns.BuildSettings(parent)
     { label = "Compact", value = "compact", tip = "One line: the next thing to do, with a checkbox." },
   }, function() return ns.db.compact and "compact" or "standard" end, function(v) ns.db.compact = v == "compact"; changed() end)
   seg:SetPoint("TOPLEFT", 0, -y)
-  local flair = UI.Check(c, "Class flair", function() return ns.db.classFlair end,
-    function(v) ns.db.classFlair = v; changed() end, "Class-colored corners, crest and a faint class spell icon on the tracker. With the gold accent it turns gold.")
-  flair:SetPoint("LEFT", seg, "RIGHT", 16, 0)
   y = y + 32
   local scale = UI.Slider(c, "Tracker size", 170, 0.6, 1.6, 0.05, function() return ns.db.scale or 1 end,
     function(v) ns.db.scale = v; changed() end, function(v) return ("%d%%"):format(v * 100 + 0.5) end)
@@ -681,6 +678,36 @@ function ns.BuildSettings(parent)
     function(v) ns.db.bgAlpha = v; changed() end, function(v) return ("%d%%"):format(v * 100 + 0.5) end)
   bg:SetPoint("TOPLEFT", 384, -y)
   y = y + 48
+
+  -- Tracker look: style and motion for every character, the theme for this one.
+  local look = UI.Section(c, "Tracker look"); look:SetPoint("TOPLEFT", 0, -y); y = y + 26
+  local function Label(text, x, yy)
+    local l = UI.Text(c, "GameFontHighlightSmall"); l:SetText(text); l:SetPoint("TOPLEFT", x, -(yy + 5))
+    return l
+  end
+  Label("Style", 0, y)
+  local style = UI.Segmented(c, {
+    { label = "Ornate", value = "ornate", tip = "Art for your class and talent tree: corners, a crest, a top ornament and a little motion." },
+    { label = "Simple", value = "simple", tip = "Class-colored corners, crest and a faint class spell icon. With the gold accent it turns gold." },
+    { label = "Plain", value = "plain", tip = "No decoration." },
+  }, function() return ns.Theme.Style() end, function(v) ns.db.trackerStyle = v; changed() end)
+  style:SetPoint("TOPLEFT", 58, -y)
+  Label("Motion", 300, y)
+  local motion = UI.Segmented(c, {
+    { label = "Full", value = "full", tip = "Drifting particles and a slow glow, in the ornate style." },
+    { label = "Calm", value = "calm", tip = "Fewer, slower particles." },
+    { label = "Off", value = "off", tip = "No movement at all." },
+  }, function() return ns.Theme.Motion() end, function(v) ns.db.motion = v; changed() end)
+  motion:SetPoint("TOPLEFT", 352, -y)
+  y = y + 32
+  Label("Theme", 0, y)
+  local theme = UI.Segmented(c, ns.Theme.PickerOptions(), ns.Theme.PickerValue, ns.Theme.PickerSet)
+  theme:SetPoint("TOPLEFT", 58, -y)
+  y = y + 26
+  local themeNote = UI.Text(c, "GameFontDisableSmall")
+  themeNote:SetWidth(500); themeNote:SetPoint("TOPLEFT", 58, -y)
+  themeNote:SetText("For this character. Automatic follows your talents; pick one to keep it. The ornate style uses it.")
+  y = y + 26
 
   for _, sec in ipairs(SECTIONS) do
     local h = UI.Section(c, sec[1]); h:SetPoint("TOPLEFT", 0, -y); y = y + 22

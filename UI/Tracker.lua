@@ -40,7 +40,8 @@ local function ApplyPos()
 end
 
 local function IsCompact() return ns.db.compact or (context.compact and not context.override) end
-local function Flair() return ns.db.classFlair ~= false end
+-- Tracker style: ornate (the theme art), simple (class-color brackets) or plain.
+local function Flair() return ns.Theme.Style() ~= "plain" end
 
 local function Plain(text) return (text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") end
 local function Gold(text) return "|cffffd100" .. text .. "|r" end
@@ -124,8 +125,9 @@ local function BuildFlair()
   rule.dia = Tex(rule, "OVERLAY"); rule.dia:SetSize(5, 5); rule.dia:SetPoint("CENTER")
   if rule.dia.SetRotation then rule.dia:SetRotation(math.rad(45)) end
   UI.AccentTexture(rule.dia, 0.95)
-  function rule:Paint()
+  function rule:Paint(color)
     local r, g, b = UI.Accent()
+    if color then r, g, b = color[1], color[2], color[3] end
     UI.Gradient(self.left, "HORIZONTAL", { r, g, b, 0 }, { r, g, b, 0.8 })
     UI.Gradient(self.right, "HORIZONTAL", { r, g, b, 0.8 }, { r, g, b, 0 })
   end
@@ -133,6 +135,283 @@ local function BuildFlair()
   -- Crest ring: a class-colored disc just behind the round class icon.
   frame.ring = frame:CreateTexture(nil, "BORDER")
   frame.ring:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+end
+
+---------------------------------------------------------------------------
+-- Ornate style: the look's corners, top ornament, crest, watermark, glow and motion.
+-- The art is in Art\Themes (built by tools/themes); ns.Theme picks the look.
+---------------------------------------------------------------------------
+local Theme = ns.Theme
+local orn -- the ornate pieces, built with the tracker
+-- Corner art covers -2..46 of a 44-unit grid whose origin sits 3px outside the frame corner.
+local CORNERS = {
+  { "TOPLEFT", -1, 1, 0, 1, 0, 1 }, { "TOPRIGHT", 1, 1, 1, 0, 0, 1 },
+  { "BOTTOMLEFT", -1, -1, 0, 1, 1, 0 }, { "BOTTOMRIGHT", 1, -1, 1, 0, 1, 0 },
+}
+-- Particles: texture, size, where they start (fraction from the top), and blend.
+local FX = {
+  rise = { tex = "fx_dot", w = 8, h = 8, top = 1.0 }, mote = { tex = "fx_dot", w = 10, h = 10, top = 0.78 },
+  wisp = { tex = "fx_dot", w = 14, h = 14, top = 0.92 }, rune = { tex = "fx_rune", w = 9, h = 9, top = 0.96 },
+  glint = { tex = "fx_dot", w = 10, h = 10 }, fall = { tex = "fx_dot", w = 7, h = 7, top = 0 },
+  spark = { tex = "fx_streak", w = 26, h = 6, top = 0.88 }, leaf = { tex = "fx_leaf", w = 10, h = 6, top = 0 },
+}
+local FX_COUNT = { full = 10, calm = 4, off = 0 }
+
+-- Soft glow along the inside of each edge of `anchor` (default: parent), drawn on `parent`.
+-- The fade is in the texture (glow_edge), turned for each edge, so a pulse animating the
+-- alpha can't flatten it.
+local EDGE_COORDS = {
+  left = { 0, 0, 0, 1, 1, 0, 1, 1 }, right = { 1, 0, 1, 1, 0, 0, 0, 1 },
+  top = { 0, 0, 1, 0, 0, 1, 1, 1 }, bottom = { 1, 0, 0, 0, 1, 1, 0, 1 },
+}
+local function EdgeGlow(parent, layer, sub, depth, anchor)
+  local a = anchor or parent
+  local e = { parent = parent, depth = depth }
+  for k, tc in pairs(EDGE_COORDS) do
+    local t = parent:CreateTexture(nil, layer, nil, sub)
+    t:SetTexture(ns.Theme.ART .. "glow_edge")
+    t:SetTexCoord(unpack(tc))
+    e[k] = t
+  end
+  e.top:SetPoint("TOPLEFT", a); e.top:SetPoint("TOPRIGHT", a); e.top:SetHeight(depth)
+  e.bottom:SetPoint("BOTTOMLEFT", a); e.bottom:SetPoint("BOTTOMRIGHT", a); e.bottom:SetHeight(depth)
+  e.left:SetPoint("TOPLEFT", a); e.left:SetPoint("BOTTOMLEFT", a); e.left:SetWidth(depth)
+  e.right:SetPoint("TOPRIGHT", a); e.right:SetPoint("BOTTOMRIGHT", a); e.right:SetWidth(depth)
+  function e:Paint(c, alpha)
+    for k in pairs(EDGE_COORDS) do self[k]:SetVertexColor(c[1], c[2], c[3], alpha) end
+  end
+  function e:SetShown(v) for k in pairs(EDGE_COORDS) do self[k]:SetShown(v) end end
+  return e
+end
+
+-- A looping alpha pulse on a frame or texture: low -> 1 -> low over `period` seconds.
+local function Pulse(region, low, period)
+  local g = region:CreateAnimationGroup()
+  local up = g:CreateAnimation("Alpha"); up:SetOrder(1); up:SetDuration(period / 2)
+  local down = g:CreateAnimation("Alpha"); down:SetOrder(2); down:SetDuration(period / 2)
+  if up.SetSmoothing then up:SetSmoothing("IN_OUT"); down:SetSmoothing("IN_OUT") end
+  g:SetLooping("REPEAT")
+  g.up, g.down = up, down
+  function g:Set(lo, p)
+    self.up:SetFromAlpha(lo); self.up:SetToAlpha(1); self.up:SetDuration(p / 2)
+    self.down:SetFromAlpha(1); self.down:SetToAlpha(lo); self.down:SetDuration(p / 2)
+  end
+  g:Set(low, period)
+  return g
+end
+
+-- Let the screen clamp take in the top ornament. Only touch it when it changes: setting it on
+-- every refresh re-clamps the frame and cancels a drag in progress.
+local clampTop = 0
+local function ClampTop(px)
+  if px == clampTop then return end
+  clampTop = px
+  frame:SetClampRectInsets(0, 0, px, 0)
+end
+
+local function BuildOrnate()
+  orn = { corners = {}, parts = {} }
+  for i, c in ipairs(CORNERS) do
+    -- Under the text (BORDER), so a long footer line stays readable over the corner art.
+    local t = frame:CreateTexture(nil, "BORDER", nil, 1)
+    t:SetTexCoord(c[4], c[5], c[6], c[7])
+    orn.corners[i] = t
+  end
+  -- Top ornament with the emblem in its medallion, over the top edge; a glow pulses behind it.
+  orn.plate = frame:CreateTexture(nil, "OVERLAY", nil, 3)
+  orn.plate:SetSize(168, 42); orn.plate:SetPoint("TOP", frame, "TOP", 0, 24)
+  orn.halo = frame:CreateTexture(nil, "OVERLAY", nil, 2)
+  orn.halo:SetTexture(Theme.ART .. "fx_dot"); orn.halo:SetBlendMode("ADD")
+  orn.halo:SetSize(46, 46); orn.halo:SetPoint("CENTER", orn.plate, "TOP", 0, -24)
+  orn.haloPulse = Pulse(orn.halo, 0.35, 3.6)
+  -- Crest: dark disc, the emblem (frame.crest), the ring and a role badge.
+  orn.disc = frame:CreateTexture(nil, "ARTWORK", nil, -2); orn.disc:SetTexture(Theme.ART .. "crest_disc")
+  orn.ring = frame:CreateTexture(nil, "ARTWORK", nil, 2); orn.ring:SetTexture(Theme.ART .. "crest_ring")
+  orn.role = frame:CreateTexture(nil, "OVERLAY", nil, 4)
+  -- Inner glow round the panel.
+  orn.glow = EdgeGlow(frame, "BACKGROUND", 2, 18)
+  -- The NOW card's inner glow pulses. It's drawn on the panel (the card is hidden and shown on
+  -- every refresh, which mustn't restart the pulse) and shows through the card's light fill.
+  local pg = EdgeGlow(frame, "BORDER", -1, 14, frame.now)
+  pg.anims = {}
+  for _, k in ipairs({ "top", "bottom", "left", "right" }) do pg.anims[#pg.anims + 1] = Pulse(pg[k], 0.35, 3.6) end
+  function pg:Run(motion)
+    for _, g in ipairs(self.anims) do
+      if motion == "off" then g:Stop(); g:GetParent():SetAlpha(0.7)
+      else
+        g:Set(0.35, motion == "calm" and 6 or 3.6)
+        if not g:IsPlaying() then g:Play() end
+      end
+    end
+  end
+  function pg:Stop() for _, g in ipairs(self.anims) do g:Stop() end end
+  orn.pulse = pg
+  -- Particles are panel textures too, above the backdrop and below the content; their paths
+  -- are kept inside the panel. Hiding the tracker stops them; showing it starts them again.
+  frame:HookScript("OnHide", function() if orn.fxKey then orn.fxKey = nil end end)
+end
+
+-- A particle's path as keyframes { t (0-1 of the loop), x, y, degrees, alpha }, from the mockup's
+-- CSS animations (y up). Rising and falling paths shrink to fit a short panel (fit 0-1).
+local function Keys(kind, peak, fit)
+  local P, f = peak, fit
+  if kind == "rise" then return { { 0, 0, 0, 0, 0 }, { 0.15, 0, 39 * f, 0, P }, { 1, 0, 260 * f, 0, 0 } }
+  elseif kind == "mote" then return { { 0, 0, 0, 0, 0 }, { 0.35, 0, 52 * f, 0, P }, { 1, 0, 150 * f, 0, 0 } }
+  elseif kind == "wisp" then
+    return { { 0, 0, 0, 0, 0 }, { 0.3, 8, 50 * f, 0, P * 0.8 }, { 0.6, 16, 100 * f, 0, P * 0.8 }, { 1, -8, 200 * f, 0, 0 } }
+  elseif kind == "rune" then return { { 0, 0, 0, 0, 0 }, { 0.25, 0, 55 * f, -45, P }, { 1, 0, 220 * f, -180, 0 } }
+  elseif kind == "fall" then return { { 0, 0, 0, 0, 0 }, { 0.15, 3, -45 * f, 0, P }, { 1, 22, -300 * f, 0, 0 } }
+  elseif kind == "leaf" then
+    return { { 0, 0, 0, 0, 0 }, { 0.15, -4, -42 * f, -48, P }, { 0.5, -14, -140 * f, -160, P * 0.59 }, { 1, 10, -300 * f, -320, 0 } }
+  elseif kind == "spark" then return { { 0, 0, 0, 0, 0 }, { 0.08, 10, 6, 0, P }, { 0.55, 66, 44, 0, 0 }, { 1, 120, 80, 0, 0 } }
+  elseif kind == "glint" then return { { 0, 0, 0, 0, 0 }, { 0.5, 0, 0, 0, P }, { 1, 0, 0, 0, 0 } }
+  end
+  return { { 0, 0, 0, 0, 0 }, { 0.3, 0, 40 * f, 0, P }, { 1, 0, 140 * f, 0, 0 } }
+end
+local SEGMENTS = 3 -- the most segments any path has
+
+local function Particle(i)
+  local p = orn.parts[i]
+  if p then return p end
+  p = frame:CreateTexture(nil, "BORDER", nil, -2)
+  p:SetBlendMode("ADD")
+  p.g = p:CreateAnimationGroup()
+  p.g:SetLooping("REPEAT")
+  -- One step per segment, run in order; each holds its end state while the next runs.
+  p.seg = {}
+  for n = 1, SEGMENTS do
+    local seg = {}
+    seg.move = p.g:CreateAnimation("Translation"); seg.move:SetOrder(n)
+    seg.fade = p.g:CreateAnimation("Alpha"); seg.fade:SetOrder(n)
+    seg.spin = p.g:CreateAnimation("Rotation"); seg.spin:SetOrder(n)
+    p.seg[n] = seg
+  end
+  p:Hide()
+  orn.parts[i] = p
+  return p
+end
+
+local function SetPath(p, keys, d)
+  for n = 1, SEGMENTS do
+    local seg, a, b = p.seg[n], keys[n], keys[n + 1]
+    if b then
+      local dur = math.max(0.01, (b[1] - a[1]) * d)
+      seg.move:SetOffset(b[2] - a[2], b[3] - a[3]); seg.move:SetDuration(dur)
+      seg.spin:SetDegrees(b[4] - a[4]); seg.spin:SetDuration(dur)
+      seg.fade:SetFromAlpha(a[5]); seg.fade:SetToAlpha(b[5]); seg.fade:SetDuration(dur)
+    else -- unused: an instant step that changes nothing
+      seg.move:SetOffset(0, 0); seg.move:SetDuration(0.01)
+      seg.spin:SetDegrees(0); seg.spin:SetDuration(0.01)
+      seg.fade:SetFromAlpha(0); seg.fade:SetToAlpha(0); seg.fade:SetDuration(0.01)
+    end
+  end
+end
+
+local function StopParticles()
+  for _, p in ipairs(orn.parts) do p.g:Stop(); p:Hide() end
+  orn.fxKey = nil
+end
+
+-- Where particle i starts: rising kinds from near the bottom, falling ones from the top.
+local function PlaceParticle(p, i, look, h)
+  local k = FX[look.fx] or FX.mote
+  local x = ((i * 37 + 9) % 96) / 100 * W
+  if look.fx == "spark" then x = x * 0.5 end -- sparks fly up and right
+  p:ClearAllPoints()
+  if k.top and k.top >= 0.5 then
+    p:SetPoint("CENTER", frame, "BOTTOMLEFT", x, math.max(4, (1 - k.top) * math.min(h, 300)))
+  else
+    local top = k.top or (((i * 29 + 7) % 86 + 6) / 100)
+    p:SetPoint("CENTER", frame, "TOPLEFT", x, -math.max(4, top * h))
+  end
+end
+
+-- Start (or keep running) the look's particles in a panel h tall. A refresh only moves them;
+-- they start over when the look, the motion or the panel's size changes a lot.
+local function RunParticles(look, motion, h)
+  local n = FX_COUNT[motion] or 0
+  local key = look.key .. ":" .. motion .. ":" .. math.floor(h / 100)
+  if orn.fxKey == key then
+    for i = 1, n do PlaceParticle(Particle(i), i, look, h) end
+    return
+  end
+  StopParticles()
+  orn.fxKey = key
+  local k = FX[look.fx] or FX.mote
+  local slow = motion == "calm" and 1.6 or 1
+  local fit = math.min(1, (h * 0.85) / 300)
+  for i = 1, n do
+    local p = Particle(i)
+    local c = look.c.fx[(i - 1) % #look.c.fx + 1]
+    PlaceParticle(p, i, look, h)
+    p:SetTexture(Theme.ART .. k.tex)
+    p:SetSize(k.w, k.h)
+    p:SetVertexColor(c[1], c[2], c[3], 1)
+    p:SetAlpha(1)
+    if p.SetRotation then p:SetRotation(look.fx == "spark" and math.rad(32) or 0) end
+    local d = (look.fxTime + ((i - 1) % 4) * 0.7) * slow
+    SetPath(p, Keys(look.fx, motion == "calm" and 0.7 or 0.95, fit), d)
+    -- Hidden until its turn, then shown and played; staggered so they don't move in step.
+    local wait = ((i - 1) * look.fxTime / 10 * 1.3) % d
+    C_Timer.After(wait, function()
+      if orn.fxKey == key and frame:IsShown() then p:Show(); p.g:Play() end
+    end)
+  end
+end
+
+-- Hide the still pieces (every refresh lays them out again); all = also the moving ones.
+local function HideOrnate(all)
+  if not orn then return end
+  for _, t in ipairs(orn.corners) do t:Hide() end
+  orn.plate:Hide(); orn.disc:Hide(); orn.ring:Hide(); orn.role:Hide()
+  orn.glow:SetShown(false)
+  if all then
+    orn.halo:Hide(); orn.haloPulse:Stop()
+    StopParticles()
+    orn.pulse:SetShown(false); orn.pulse:Stop()
+    ClampTop(0)
+  end
+end
+
+-- Dress the panel in `look`. compact: corners and crest only.
+local function PaintOrnate(look, compact)
+  local c = look.c
+  frame:SetBackdropColor(c.base1[1], c.base1[2], c.base1[3], ns.db.bgAlpha or 0.9)
+  frame:SetBackdropBorderColor(c.metal[1], c.metal[2], c.metal[3], 0.55)
+  local size = compact and 30 or 48
+  local off = compact and 3 or 5
+  for i, spot in ipairs(CORNERS) do
+    local t = orn.corners[i]
+    t:SetTexture(look.corner); t:SetSize(size, size)
+    t:ClearAllPoints(); t:SetPoint(spot[1], frame, spot[1], spot[2] * off, spot[3] * off)
+    t:Show()
+  end
+  orn.glow:Paint(c.glow, compact and 0.12 or 0.2); orn.glow:SetShown(true)
+  local motion = Theme.Motion()
+  if compact then
+    orn.halo:Hide(); orn.haloPulse:Stop()
+    StopParticles()
+    orn.pulse:SetShown(false); orn.pulse:Stop()
+    ClampTop(0)
+    return
+  end
+  -- Keep the top ornament on screen when the tracker is dragged to the top edge.
+  ClampTop(24)
+  orn.plate:SetTexture(look.plate); orn.plate:Show()
+  orn.halo:SetVertexColor(c.glow[1], c.glow[2], c.glow[3], 1); orn.halo:Show()
+  if motion == "off" then orn.haloPulse:Stop(); orn.halo:SetAlpha(0.6)
+  else
+    orn.haloPulse:Set(0.35, motion == "calm" and 6 or 3.6)
+    if not orn.haloPulse:IsPlaying() then orn.haloPulse:Play() end
+  end
+end
+
+-- The NOW card's pulse and particles, once the panel's height is known.
+local function PaintOrnateBody(look, h)
+  local c, motion = look.c, Theme.Motion()
+  orn.pulse:Paint(c.glow, 0.32); orn.pulse:SetShown(true)
+  orn.pulse:Run(motion)
+  if motion == "off" then StopParticles() else RunParticles(look, motion, h) end
 end
 
 local function MenuRow(menu, i)
@@ -169,7 +448,7 @@ local function BuildMenu()
   catcher:SetScript("OnClick", function() menu:Hide() end)
   catcher:Hide()
   menu:SetScript("OnShow", function() catcher:Show() end)
-  menu:SetScript("OnHide", function() catcher:Hide() end)
+  menu:SetScript("OnHide", function() catcher:Hide(); menu.page = nil end)
   frame.menu = menu
 end
 
@@ -185,6 +464,17 @@ local function OpenMenu(rebuild)
   local items = {}
   local function head(t) items[#items + 1] = { text = "|cff808080" .. t:upper() .. "|r" } end
   local function item(t, fn) items[#items + 1] = { text = t, fn = fn } end
+  -- Open the menu again on another page (a click closes it first).
+  local function page(name) return function() menu.page = name; OpenMenu() end end
+  if menu.page == "theme" then
+    head("Tracker theme")
+    local cur = ns.Theme.PickerValue()
+    for _, o in ipairs(ns.Theme.PickerOptions()) do
+      local mark = o.value == cur and CHECK or "      "
+      item(mark .. o.label, function() ns.Theme.PickerSet(o.value) end)
+    end
+    item("|cff9a9a9a\194\171 Back|r", page(nil))
+  else
   if near then
     head("This objective")
     item("Later (back to the plan)", function() ns.SnoozeNearby() end)
@@ -211,8 +501,10 @@ local function OpenMenu(rebuild)
   if idx ~= cur then item(ns.C("cur") .. "Back to the current step|r", function() ns.SetView(nil) end) end
   head("Tracker")
   item(IsCompact() and "Full tracker" or "Compact tracker", function() ns.Fire("ToggleCompact") end)
+  if ns.Theme.Ornate() then item("Theme: " .. ns.Theme.Label() .. "  |cff9a9a9a\194\187|r", page("theme")) end
   item("Open the full guide", function() ns.Fire("OpenGuide") end)
   item("Hide the tracker", function() frame:Hide(); ns.char.hidden = true end)
+  end
 
   local y = 6
   for i, it in ipairs(items) do
@@ -337,7 +629,14 @@ local function Create()
   frame:SetFrameStrata("MEDIUM")
   frame:SetClampedToScreen(true)
   frame:SetMovable(true); frame:EnableMouse(true); frame:RegisterForDrag("LeftButton")
-  frame:SetScript("OnDragStart", function(self) if not ns.db.lock then self:StartMoving() end end)
+  frame:SetScript("OnDragStart", function(self)
+    if not ns.db.lock then self:StartMoving(); return end
+    -- Locked: say so (once a session), or it just seems stuck.
+    if not self.lockHinted then
+      self.lockHinted = true
+      ns.Print("The tracker is locked. Untick \"Lock the tracker, arrow and popup in place\" in /cguide settings to move it.")
+    end
+  end)
   frame:SetScript("OnDragStop", function(self) SavePos(self); if ns.QuestItemButtonMoved then ns.QuestItemButtonMoved() end end)
   frame:HookScript("OnHide", function() if ns.QuestItemButton then ns.QuestItemButton(nil) end end)
   -- Shown again (also after Alt-Z hides the whole UI): lay out again, which brings the item button back.
@@ -354,6 +653,7 @@ local function Create()
   frame.ring:SetPoint("TOPLEFT", frame.crest, "TOPLEFT", -2, 2)
   frame.ring:SetPoint("BOTTOMRIGHT", frame.crest, "BOTTOMRIGHT", 2, -2)
   frame.title = UI.Text(frame, "GameFontNormalLarge")
+  frame.titleColor = { frame.title:GetTextColor() }
   if frame.title.SetMaxLines then frame.title:SetMaxLines(1) end
   frame.band = UI.Text(frame, "GameFontHighlightSmall")
   frame.band:SetWidth(W - 100)
@@ -398,6 +698,7 @@ local function Create()
   frame.trows = {}
 
   BuildHeadsUp()
+  BuildOrnate()
 
   -- Footer: the next step after this zone, and the step count. A long step title wraps to a
   -- second line instead of being cut off.
@@ -479,6 +780,7 @@ local function HideAll()
   for _, w in ipairs(ALL_BODY) do w:Hide() end
   for _, t in ipairs(frame.corners) do t:Hide() end
   for _, r in ipairs(frame.trows) do r:Hide() end
+  HideOrnate(false)
 end
 
 -- "Party: Ann (same step) · Bob (2 steps behind)", class colored; nil when nobody shares.
@@ -494,11 +796,27 @@ PartyText = function()
   return "|cff808080Party:|r " .. table.concat(parts, "  |cff808080·|r  ")
 end
 
-local function Crest(size, x, y)
+local function Crest(size, x, y, look)
   frame.crest:SetSize(size, size)
   frame.crest:ClearAllPoints(); frame.crest:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -y)
-  UI.ClassIcon(frame.crest, ns.player.class)
   frame.crest:Show()
+  if look then
+    local c = look.c
+    frame.crest:SetTexture(look.emblem); frame.crest:SetTexCoord(0, 1, 0, 1)
+    local ring = size * 36 / 26
+    orn.disc:SetSize(ring, ring); orn.disc:ClearAllPoints(); orn.disc:SetPoint("CENTER", frame.crest)
+    orn.disc:SetVertexColor(c.glowDeep[1], c.glowDeep[2], c.glowDeep[3], 1); orn.disc:Show()
+    orn.ring:SetSize(ring, ring); orn.ring:ClearAllPoints(); orn.ring:SetPoint("CENTER", frame.crest)
+    orn.ring:SetVertexColor(c.metal[1], c.metal[2], c.metal[3], 1); orn.ring:Show()
+    if look.role and size >= 20 then
+      orn.role:SetTexture(Theme.ART .. "role_" .. look.role:lower())
+      orn.role:SetVertexColor(c.metal[1], c.metal[2], c.metal[3], 1)
+      orn.role:SetSize(15, 15); orn.role:ClearAllPoints(); orn.role:SetPoint("CENTER", frame.crest, "BOTTOMRIGHT", 3, 1)
+      orn.role:Show()
+    end
+    return
+  end
+  UI.ClassIcon(frame.crest, ns.player.class)
   if Flair() then
     local r, g, b = UI.Accent()
     frame.ring:SetVertexColor(r, g, b, 0.95)
@@ -648,9 +966,10 @@ local function AfterStep(idx)
   end
 end
 
-local function RefreshCompact(step, idx, cur, c, zf, banner)
+local function RefreshCompact(step, idx, cur, c, zf, banner, look)
   local y = 9
-  Crest(18, 10, y)
+  if look then PaintOrnate(look, true) end
+  Crest(18, 10, y, look)
   frame.close:Show(); frame.dots:Show()
   y = LayoutBanner(banner, y + 24)
   local text = (c.label and FlightLabel() and (FlightLabel() .. "\n") or "") .. c.head .. (c.count and ("  " .. UI.AccentHex() .. c.count .. "|r") or "")
@@ -696,9 +1015,11 @@ local function Refresh()
     frame.title:SetFontObject(UI.Font("GameFontNormalLarge"))
     frame.title:ClearAllPoints(); frame.title:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -12)
     frame.title:SetText("No route for this character yet")
+    frame.title:SetTextColor(unpack(frame.titleColor))
     frame.title:Show()
     frame.band:ClearAllPoints(); frame.band:SetPoint("TOPLEFT", frame.title, "BOTTOMLEFT", 0, -4)
     frame.band:SetText("The guide covers levels 1-60 for every race. Type /cguide sync, or open the full guide for talents, gear and professions.")
+    HideOrnate(true)
     frame.band:Show()
     frame:SetHeight(80)
     if ns.QuestItemButton then ns.QuestItemButton(nil) end
@@ -719,24 +1040,36 @@ local function Refresh()
   local c = NowContent(step, idx, cur)
   local banner = BannerContent()
 
-  -- Class watermark in NOW.
+  -- Watermark in NOW: the look's emblem (ornate) or the class spell icon (simple).
+  local look = ns.Theme.Current()
+  if not look then HideOrnate(true) end
   local mark = CLASS_MARK[p.class]
-  frame.now.mark:SetShown(flair and mark ~= nil)
-  if flair and mark then
+  local nm = frame.now.mark
+  nm:SetShown(look ~= nil or (flair and mark ~= nil))
+  nm:ClearAllPoints()
+  if look then
+    nm:SetTexture(look.emblem); nm:SetDesaturated(false)
+    nm:SetVertexColor(1, 1, 1, 0.15)
+    nm:SetPoint("BOTTOMRIGHT") -- size and crop once the card's height is known
+  elseif flair and mark then
     local r, g, b = UI.Accent()
-    frame.now.mark:SetTexture("Interface\\Icons\\" .. mark)
-    frame.now.mark:SetDesaturated(true)
-    frame.now.mark:SetVertexColor(r, g, b, 0.12)
+    nm:SetTexture("Interface\\Icons\\" .. mark); nm:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    nm:SetDesaturated(true)
+    nm:SetVertexColor(r, g, b, 0.12)
+    nm:SetSize(110, 110); nm:SetPoint("BOTTOMRIGHT", 26, -30)
   end
 
-  if compact then RefreshCompact(step, idx, cur, c, zf, banner); return end
+  if compact then RefreshCompact(step, idx, cur, c, zf, banner, look); return end
 
-  for _, t in ipairs(frame.corners) do t:SetShown(flair) end
+  for _, t in ipairs(frame.corners) do t:SetShown(flair and not look) end
   frame.close:Show(); frame.dots:Show()
 
-  -- Header.
-  Crest(24, 10, 10)
+  -- Header. The ornate style leaves room for the top ornament.
+  local top = look and 20 or 10
+  if look then PaintOrnate(look, false); Crest(26, 14, top, look) else Crest(24, 10, top) end
   frame.title:SetFontObject(UI.Font("GameFontNormalLarge"))
+  if look then frame.title:SetTextColor(look.c.metalHi[1], look.c.metalHi[2], look.c.metalHi[3])
+  else frame.title:SetTextColor(unpack(frame.titleColor)) end
   frame.title:SetWidth(W - 100)
   frame.title:ClearAllPoints(); frame.title:SetPoint("TOPLEFT", frame.crest, "TOPRIGHT", 8, 1)
   frame.title:SetText(step.title or step.zone or "?")
@@ -752,7 +1085,7 @@ local function Refresh()
   frame.band:SetText(ns.BandText(step) .. "  |cff808080·|r  " .. ProgressWords(zf) .. status)
   frame.band:Show()
 
-  local y = math.max(44, 10 + frame.title:GetStringHeight() + 2 + frame.band:GetStringHeight() + 4)
+  local y = math.max(top + 34, top + frame.title:GetStringHeight() + 2 + frame.band:GetStringHeight() + 4)
   local paceText = idx == cur and ns.PaceText and ns.PaceText(step)
   if paceText then
     frame.pace:ClearAllPoints(); frame.pace:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
@@ -774,7 +1107,7 @@ local function Refresh()
   frame.bar:Show()
   y = y + 4 + 6
   if flair then
-    frame.rule:Paint()
+    frame.rule:Paint(look and look.c.metal)
     frame.rule:ClearAllPoints(); frame.rule:SetPoint("TOP", frame, "TOP", 0, -y)
     frame.rule:Show()
     y = y + 11
@@ -827,6 +1160,14 @@ local function Refresh()
   -- Room for the quest item button in the bottom-right corner.
   if c.item then nowH = math.max(nowH, 24 + 30 + 10) end
   now:SetHeight(nowH)
+  if look then
+    -- The emblem sits 28px past the card's right edge and 34px below it; show only the part on
+    -- the card (the card doesn't clip its own textures).
+    local S, R, B = 134, 28, 34
+    local vw, vh = S - R, math.min(nowH, S - B)
+    now.mark:SetSize(vw, vh)
+    now.mark:SetTexCoord(0, vw / S, (S - B - vh) / S, (S - B) / S)
+  end
   now:ClearAllPoints(); now:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -y)
   now:Show()
   if ns.QuestItemButton then ns.QuestItemButton(c.item, now, -8, 8) end
@@ -920,7 +1261,9 @@ local function Refresh()
   frame.stepCount:Show()
   y = y + afterH + 2
 
+  if look then y = y + 6 end -- a little more room for the bottom corners
   frame:SetHeight(y + 6)
+  if look then PaintOrnateBody(look, y + 6) end
 end
 
 ---------------------------------------------------------------------------

@@ -1,0 +1,684 @@
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2010,"height":6560}}'>
+class Component extends DCLogic {
+renderVals() {
+const ROLE = {
+Tank: 'M12 3l7 3v5c0 4-3 7-7 9-4-2-7-5-7-9V6z',
+Healer: 'M10 4h4v6h6v4h-6v6h-4v-6H4v-4h6z',
+Damage: 'M14 3h7v7l-9 9-3-3zM6 15l3 3M4 20l3-3'
+};
+const RING = (cx, cy, rx, ry) => 'M' + (cx - rx) + ' ' + cy + 'a' + rx + ' ' + ry + ' 0 1 0 ' + (2 * rx) + ' 0a' + rx + ' ' + ry + ' 0 1 0 ' + (-2 * rx) + ' 0Z';
+
+// A feathered wing from root (rx, ry) to tip (tx, ty): a curved leading edge, then n rounded feathers back to the root.
+const WING = (rx, ry, tx, ty, depth, n) => {
+const f = v => Math.round(v * 10) / 10;
+const dir = Math.sign(tx - rx);
+let d = 'M' + f(rx) + ' ' + f(ry) + 'C' + f(rx + (tx - rx) * 0.35) + ' ' + f(ry - depth * 0.9) + ' ' + f(tx - (tx - rx) * 0.15) + ' ' + f(ty - depth * 0.25) + ' ' + f(tx) + ' ' + f(ty);
+let px = tx, py = ty;
+for (let i = 1; i <= n; i++) {
+const t = i / n;
+const x = tx + (rx - tx) * t, y = ty + (ry + depth * 0.55 - ty) * t + Math.sin(Math.PI * t) * depth * 0.45;
+const cx = (px + x) / 2 - dir * depth * 0.12, cy = (py + y) / 2 + depth * 0.32;
+d += 'Q' + f(cx) + ' ' + f(cy) + ' ' + f(x) + ' ' + f(y);
+px = x; py = y;
+}
+return d + 'Z';
+};
+const QUILLS = (rx, ry, tx, ty, depth, n) => {
+const f = v => Math.round(v * 10) / 10;
+let d = '';
+for (let i = 1; i < n; i++) {
+const t = i / n;
+const x = tx + (rx - tx) * t, y = ty + (ry + depth * 0.55 - ty) * t + Math.sin(Math.PI * t) * depth * 0.45;
+d += 'M' + f(rx) + ' ' + f(ry + depth * 0.15) + 'L' + f(x + (rx - x) * 0.15) + ' ' + f(y - depth * 0.08);
+}
+return d;
+};
+// Absolute-coordinate shape helpers, so shapes can be mirrored.
+const R1 = v => Math.round(v * 100) / 100;
+const CIRC = (cx, cy, r) => 'M' + R1(cx - r) + ' ' + cy + 'A' + r + ' ' + r + ' 0 1 0 ' + R1(cx + r) + ' ' + cy + 'A' + r + ' ' + r + ' 0 1 0 ' + R1(cx - r) + ' ' + cy + 'Z';
+const ELL = (cx, cy, rx, ry) => 'M' + R1(cx - rx) + ' ' + cy + 'A' + rx + ' ' + ry + ' 0 1 0 ' + R1(cx + rx) + ' ' + cy + 'A' + rx + ' ' + ry + ' 0 1 0 ' + R1(cx - rx) + ' ' + cy + 'Z';
+const DROP = (x, y, k) => 'M' + x + ' ' + R1(y - 8 * k) + 'C' + R1(x + 5 * k) + ' ' + R1(y - 2 * k) + ' ' + R1(x + 5 * k) + ' ' + R1(y + 4 * k) + ' ' + x + ' ' + R1(y + 4 * k) + 'C' + R1(x - 5 * k) + ' ' + R1(y + 4 * k) + ' ' + R1(x - 5 * k) + ' ' + R1(y - 2 * k) + ' ' + x + ' ' + R1(y - 8 * k) + 'Z';
+const STAR4 = (x, y, r) => 'M' + x + ' ' + R1(y - r) + 'L' + R1(x + r * 0.25) + ' ' + R1(y - r * 0.25) + 'L' + R1(x + r) + ' ' + y + 'L' + R1(x + r * 0.25) + ' ' + R1(y + r * 0.25) + 'L' + x + ' ' + R1(y + r) + 'L' + R1(x - r * 0.25) + ' ' + R1(y + r * 0.25) + 'L' + R1(x - r) + ' ' + y + 'L' + R1(x - r * 0.25) + ' ' + R1(y - r * 0.25) + 'Z';
+// Mirror an absolute path left-right across width W.
+const MIR = (d, W) => d.replace(/([MLCQHVZA])([^MLCQHVZA]*)/g, (m, c, rest) => {
+const n = (rest.match(/-?\d*\.?\d+/g) || []).map(Number);
+if (c === 'H') return 'H' + n.map(x => R1(W - x)).join(' ');
+if (c === 'V' || c === 'Z') return m;
+if (c === 'A') { const o = []; for (let i = 0; i < n.length; i += 7) o.push(n[i], n[i + 1], n[i + 2], n[i + 3], 1 - n[i + 4], R1(W - n[i + 5]), n[i + 6]); return 'A' + o.join(' '); }
+return c + n.map((v, i) => i % 2 === 0 ? R1(W - v) : v).join(' ');
+});
+const BOTH = (d, W) => d + MIR(d, W || 100);
+const hexA = (h, a) => 'rgba(' + parseInt(h.slice(1, 3), 16) + ',' + parseInt(h.slice(3, 5), 16) + ',' + parseInt(h.slice(5, 7), 16) + ',' + a + ')';
+// Emblems on a 100x100 grid. Tokens: M shaded metal, H light metal, D deep glow, L glow, G gem, K near-black, P parchment.
+const EMBLEMS = {
+warcrest: [
+{ d: 'M10 16L16 10L88 82L82 88ZM90 16L84 10L12 82L18 88Z', f: 'M', s: 'K', w: 1 },
+{ d: 'M66 82L82 66L86 70L70 86ZM34 82L18 66L14 70L30 86Z', f: 'D', s: 'K', w: 1 },
+{ d: CIRC(50, 50, 27), f: 'D', s: 'M', w: 4 },
+{ d: CIRC(50, 50, 9), f: 'M', s: 'K', w: 1 },
+{ d: CIRC(50, 31, 2.2) + CIRC(66, 40, 2.2) + CIRC(66, 60, 2.2) + CIRC(50, 69, 2.2) + CIRC(34, 60, 2.2) + CIRC(34, 40, 2.2), f: 'H' },
+{ d: 'M29 41C33 31 41 26 50 25', f: 'none', s: '#ffffff', w: 1.6, o: 0.5 }],
+poleaxe: [
+{ d: 'M48 6H53V96H48Z', f: 'D', s: 'K', w: 1 },
+{ d: 'M48 14C30 10 12 22 10 40C10 56 26 66 48 62Z', f: 'M', s: 'K', w: 1.5 },
+{ d: 'M13 32C12 46 18 56 30 61', f: 'none', s: 'L', w: 3.5 },
+{ d: 'M53 26L72 32L53 38Z', f: 'M', s: 'K', w: 1 },
+{ d: 'M50.5 0L54 8H47Z', f: 'M' },
+{ d: 'M48 72H53M48 78H53M48 84H53', f: 'none', s: 'H', w: 1.6 },
+{ d: DROP(20, 72, 0.6) + DROP(28, 82, 0.45), f: 'L' }],
+dualaxes: [
+{ d: 'M50 4C56 16 66 18 64 32C72 26 74 18 72 10C84 24 82 48 70 58H30C18 48 16 24 28 10C26 18 28 26 36 32C34 18 44 16 50 4Z', f: 'L', o: 0.55 },
+{ d: BOTH('M84 90L80 94L14 22L18 18Z'), f: 'D', s: 'K', w: 1 },
+{ d: BOTH('M26 8C20 -2 4 0 2 12C10 10 14 16 12 26Z'), f: 'M', s: 'K', w: 1.2 },
+{ d: BOTH('M22 14L6 6'), f: 'none', s: 'H', w: 1, o: 0.6 },
+{ d: BOTH('M78 76L84 70'), f: 'none', s: 'H', w: 2 }],
+towerwall: [
+{ d: 'M46 0H54V24H46Z', f: 'M', s: 'K', w: 1 },
+{ d: 'M50 18C66 18 80 22 82 30C82 58 70 80 50 96C30 80 18 58 18 30C20 22 34 18 50 18Z', f: 'M', s: 'K', w: 1.5 },
+{ d: 'M50 25C63 25 74 28 75 33C75 56 65 74 50 88C35 74 25 56 25 33C26 28 37 25 50 25Z', f: 'D' },
+{ d: 'M25 43H75V50H25Z', f: 'M' },
+{ d: CIRC(50, 33, 2.6) + CIRC(34, 37, 2.6) + CIRC(66, 37, 2.6) + CIRC(38, 60, 2.6) + CIRC(62, 60, 2.6) + CIRC(50, 76, 2.6), f: 'H' },
+{ d: CIRC(50, 46.5, 6), f: 'G', s: 'H', w: 1.2 },
+{ d: 'M22 30C26 22 38 19 50 19', f: 'none', s: '#ffffff', w: 1.4, o: 0.5 }],
+bow: [
+{ d: 'M40 6C62 16 66 40 58 50C66 60 62 84 40 94C52 82 56 64 50 50C56 36 52 18 40 6Z', f: 'M', s: 'K', w: 1.2 },
+{ d: 'M40 6L28 50L40 94', f: 'none', s: 'H', w: 1.5 },
+{ d: 'M28 49H92V51.5H28Z', f: '#8a6440' },
+{ d: 'M92 44L100 50.2L92 56.5Z', f: 'H', s: 'K', w: 0.8 },
+{ d: 'M28 50L20 42H28L34 50L28 58H20Z', f: 'L', s: 'K', w: 0.6 },
+{ d: 'M53 44H60V56H53Z', f: 'D' }],
+paw: [
+{ d: BOTH('M14 82C4 68 4 44 14 28C10 46 10 64 19 78Z'), f: 'L', o: 0.85 },
+{ d: 'M30 68C30 54 40 48 50 48C60 48 70 54 70 68C70 78 60 82 50 78C40 82 30 78 30 68Z', f: 'M', s: 'K', w: 1.5 },
+{ d: ELL(28, 42, 7, 9) + ELL(42, 28, 7, 9.5) + ELL(58, 28, 7, 9.5) + ELL(72, 42, 7, 9), f: 'M', s: 'K', w: 1.5 },
+{ d: 'M36 60C40 54 46 52 50 52', f: 'none', s: '#ffffff', w: 1.4, o: 0.5 }],
+target: [
+{ d: CIRC(46, 54, 36), f: 'D', s: 'M', w: 4 },
+{ d: CIRC(46, 54, 24), f: 'none', s: 'L', w: 3 },
+{ d: CIRC(46, 54, 11), f: 'L' },
+{ d: 'M46 10V22M46 86V98M2 54H14M78 54H90', f: 'none', s: 'H', w: 2.2 },
+{ d: 'M46 54L90 10', f: 'none', s: '#8a6440', w: 3 },
+{ d: 'M84 6L94 0L92 10ZM90 12L100 6L94 16Z', f: 'H', s: 'K', w: 0.6 }],
+trap: [
+{ d: 'M48 4H52V96H48Z', f: 'D' },
+{ d: 'M50 0L58 16L50 22L42 16Z', f: 'M', s: 'K', w: 1 },
+{ d: ELL(50, 72, 38, 12), f: 'none', s: 'M', w: 4 },
+{ d: 'M12 72C12 46 30 34 50 34C70 34 88 46 88 72', f: 'none', s: 'M', w: 5 },
+{ d: 'M18 68L24 58L28 64L34 52L38 60L44 48L50 56L56 48L62 60L66 52L72 64L76 58L82 68', f: 'none', s: 'H', w: 2.2 },
+{ d: CIRC(12, 72, 4) + CIRC(88, 72, 4), f: 'L' }],
+daggers: [
+{ d: BOTH('M14 14L30 20L68 62L62 68L20 30Z'), f: 'M', s: 'K', w: 1.2 },
+{ d: BOTH('M56 74L74 56L78 60L60 78Z'), f: 'D', s: 'K', w: 0.8 },
+{ d: BOTH('M67 69L71 65L83 77L79 81Z'), f: 'K', s: 'M', w: 1 },
+{ d: CIRC(86, 86, 5) + CIRC(14, 86, 5), f: 'G', s: 'H', w: 1 },
+{ d: BOTH('M18 18L60 64'), f: 'none', s: '#ffffff', w: 1, o: 0.5 }],
+poisonblade: [
+{ d: 'M50 96L42 40H58Z', f: 'M', s: 'K', w: 1.2 },
+{ d: 'M50 90L45.5 48H54.5Z', f: 'L', o: 0.6 },
+{ d: 'M32 34H68V40H32Z', f: 'D', s: 'K', w: 1 },
+{ d: 'M46 12H54V34H46Z', f: 'K', s: 'M', w: 1 },
+{ d: CIRC(50, 8, 5), f: 'G', s: 'H', w: 1 },
+{ d: DROP(38, 74, 0.7) + DROP(30, 88, 0.5) + DROP(60, 90, 0.5), f: 'L' },
+{ d: 'M72 46H82V54C88 58 90 64 88 70C86 78 68 78 66 70C64 64 66 58 72 54Z', f: 'L', s: 'M', w: 1.5, o: 0.9 },
+{ d: 'M73 40H81V46H73Z', f: 'D' }],
+cutlass: [
+{ d: 'M24 78C40 56 62 30 88 6C82 30 62 58 32 84Z', f: 'M', s: 'K', w: 1.2 },
+{ d: 'M14 74C14 86 26 94 36 88L30 82C24 86 20 82 20 76Z', f: 'D', s: 'M', w: 1.5 },
+{ d: 'M19 81L27 89L20 96L12 88Z', f: 'K', s: 'M', w: 1 },
+{ d: 'M80 82L40 30L46 26L86 76Z', f: 'H', s: 'K', w: 0.8, o: 0.95 },
+{ d: 'M74 72L88 84', f: 'none', s: 'D', w: 5 },
+{ d: 'M30 74C46 52 64 30 84 12', f: 'none', s: '#ffffff', w: 1, o: 0.5 },
+{ d: CIRC(24, 80, 3), f: 'G' }],
+hood: [
+{ d: 'M50 6C26 6 14 30 16 52C18 70 12 84 6 96H94C88 84 82 70 84 52C86 30 74 6 50 6Z', f: 'M', s: 'K', w: 1.5 },
+{ d: 'M50 28C36 28 29 42 29 56C29 70 40 80 50 84C60 80 71 70 71 56C71 42 64 28 50 28Z', f: 'K' },
+{ d: 'M36 54L46 56.5L37 59.5ZM64 54L54 56.5L63 59.5Z', f: 'L' },
+{ d: 'M50 6C45 14 43 22 43 28', f: 'none', s: 'H', w: 1.2, o: 0.5 },
+{ d: 'M16 70C22 76 30 78 36 78M84 70C78 76 70 78 64 78', f: 'none', s: 'H', w: 1, o: 0.4 }],
+sigil: [
+{ d: 'M50 0L55 45L100 50L55 55L50 100L45 55L0 50L45 45Z', f: 'H', o: 0.9 },
+{ d: 'M24 24L45 45M76 24L55 45M24 76L45 55M76 76L55 55', f: 'none', s: 'M', w: 2 },
+{ d: CIRC(50, 50, 24), f: 'none', s: 'M', w: 5 },
+{ d: CIRC(50, 50, 12), f: 'L', s: 'D', w: 1 }],
+ward: [
+{ d: CIRC(50, 50, 44), f: 'L', s: 'L', w: 3, o: 0.28 },
+{ d: CIRC(50, 50, 44), f: 'none', s: 'M', w: 2.5 },
+{ d: CIRC(50, 50, 33), f: 'none', s: 'M', w: 1.6, o: 0.7 },
+{ d: 'M22 34C28 20 40 12 54 12', f: 'none', s: '#ffffff', w: 3, o: 0.7 },
+{ d: 'M47 28H53V72H47ZM34 42H66V48H34Z', f: 'M', s: 'K', w: 0.8 },
+{ d: 'M36 60C40 72 60 72 64 60C58 66 42 66 36 60Z', f: 'M', s: 'K', w: 0.8 }],
+nova: [
+{ d: 'M50 0L58 38L96 22L64 48L100 58L60 60L72 98L50 68L28 98L40 60L0 58L36 48L4 22L42 38Z', f: 'L', s: 'D', w: 1 },
+{ d: CIRC(50, 52, 24), f: 'none', s: 'M', w: 3.5 },
+{ d: CIRC(50, 52, 15), f: '#ffffff', o: 0.95 },
+{ d: STAR4(50, 52, 10), f: 'D', o: 0.5 }],
+voideye: [
+{ d: 'M30 70C18 80 18 92 30 98C24 88 28 82 36 78ZM70 70C82 80 82 92 70 98C76 88 72 82 64 78ZM48 80C44 90 48 98 54 100C52 92 54 88 56 82Z', f: 'D', s: 'M', w: 1 },
+{ d: CIRC(50, 46, 36), f: 'D', s: 'M', w: 3 },
+{ d: 'M20 46C32 30 68 30 80 46C68 62 32 62 20 46Z', f: 'K' },
+{ d: CIRC(50, 46, 11), f: 'L' },
+{ d: 'M50 36C46 42 46 50 50 56C54 50 54 42 50 36Z', f: 'K' },
+{ d: 'M26 22C32 16 40 13 48 12', f: 'none', s: 'H', w: 1.4, o: 0.5 }],
+totem: [
+{ d: BOTH('M38 26C24 20 10 22 2 32C14 32 22 36 38 42Z'), f: 'M', s: 'K', w: 1 },
+{ d: 'M38 20H62V96H38Z', f: 'M', s: 'K', w: 1.2 },
+{ d: 'M32 4H68L63 22H37Z', f: 'D', s: 'K', w: 1 },
+{ d: 'M42 10H48V15H42ZM52 10H58V15H52Z', f: 'L' },
+{ d: 'M38 50H62M38 68H62M38 86H62', f: 'none', s: 'K', w: 2 },
+{ d: 'M42 59L46 55L50 59L54 55L58 59M44 77H56', f: 'none', s: 'L', w: 2 }],
+storm: [
+{ d: 'M20 50C9 50 5 40 11 33C12 22 25 19 31 25C35 12 54 7 62 20C72 14 87 20 86 33C96 35 96 50 84 50Z', f: 'M', s: 'K', w: 1.5 },
+{ d: 'M24 58L18 70M34 58L28 70M74 58L68 70', f: 'none', s: 'L', w: 2.2, o: 0.75 },
+{ d: 'M56 40L34 72H48L40 100L74 60H58L68 40Z', f: 'L', s: 'H', w: 1.2 },
+{ d: 'M24 32C28 24 36 22 42 26', f: 'none', s: '#ffffff', w: 1.4, o: 0.5 }],
+windaxe: [
+{ d: 'M42 30C24 26 10 36 12 50C14 62 28 64 34 56C38 50 32 44 26 48', f: 'none', s: 'L', w: 3.5, o: 0.85 },
+{ d: 'M42 74C30 72 18 78 14 90', f: 'none', s: 'L', w: 3, o: 0.7 },
+{ d: 'M47 8H53V96H47Z', f: 'D', s: 'K', w: 1 },
+{ d: 'M53 12C72 8 90 22 92 40C92 56 76 66 53 62Z', f: 'M', s: 'K', w: 1.5 },
+{ d: 'M89 30C91 44 85 56 72 61', f: 'none', s: 'L', w: 3.5 },
+{ d: 'M76 22L67 37H74L66 52', f: 'none', s: 'L', w: 2.6 },
+{ d: 'M50 0L54 8H46Z', f: 'M' },
+{ d: 'M47 76H53M47 82H53M47 88H53', f: 'none', s: 'H', w: 1.6 }],
+drop: [
+{ d: 'M50 2C64 22 78 38 78 56C78 72 66 84 50 84C34 84 22 72 22 56C22 38 36 22 50 2Z', f: 'L', s: 'M', w: 2.5, o: 0.92 },
+{ d: 'M38 50C38 40 42 32 48 26', f: 'none', s: '#ffffff', w: 3, o: 0.7 },
+{ d: 'M40 66C44 72 56 72 60 62', f: 'none', s: 'D', w: 2.5 },
+{ d: 'M4 88C14 80 24 80 32 88C40 96 50 96 58 88C66 80 76 80 84 88C88 92 92 94 96 94', f: 'none', s: 'M', w: 4 }],
+orbstaff: [
+{ d: 'M46 40H54V98H46Z', f: 'D', s: 'K', w: 1 },
+{ d: 'M40 42C34 32 36 22 43 17M60 42C66 32 64 22 57 17', f: 'none', s: 'M', w: 4 },
+{ d: CIRC(50, 24, 14), f: 'L', s: 'H', w: 1.5 },
+{ d: CIRC(45, 19, 4), f: '#ffffff', o: 0.85 },
+{ d: STAR4(18, 18, 9) + STAR4(84, 40, 7) + STAR4(22, 62, 5), f: 'L' },
+{ d: 'M44 60H56M44 70H56', f: 'none', s: 'M', w: 2 }],
+runecircle: [
+{ d: CIRC(50, 50, 44), f: 'none', s: 'M', w: 3 },
+{ d: CIRC(50, 50, 32), f: 'D', s: 'L', w: 2, o: 0.9 },
+{ d: 'M50 2V10M50 90V98M2 50H10M90 50H98M16 16L22 22M84 16L78 22M16 84L22 78M84 84L78 78', f: 'none', s: 'H', w: 2.5 },
+{ d: STAR4(50, 50, 34), f: 'L' },
+{ d: CIRC(50, 50, 6), f: '#ffffff' }],
+fireball: [
+{ d: 'M70 72C50 68 30 52 6 6C26 24 40 30 52 32C40 22 34 12 32 2C50 18 64 34 80 56Z', f: 'L', o: 0.85 },
+{ d: CIRC(66, 66, 25), f: 'L', s: 'D', w: 1.5 },
+{ d: CIRC(66, 66, 15), f: '#ffe08a' },
+{ d: CIRC(61, 61, 6), f: '#ffffff', o: 0.85 },
+{ d: 'M22 20C30 28 38 34 46 36', f: 'none', s: '#ffe08a', w: 2, o: 0.7 }],
+icicle: [
+{ d: 'M24 20L36 52L33 90H23L15 52Z', f: 'L', s: 'H', w: 1.2, o: 0.75 },
+{ d: 'M76 20L85 52L77 90H67L64 52Z', f: 'L', s: 'H', w: 1.2, o: 0.75 },
+{ d: 'M50 0L64 40L56 94H44L36 40Z', f: 'L', s: 'H', w: 1.5, o: 0.95 },
+{ d: 'M50 2L50 92M24 22L27 88M76 22L73 88', f: 'none', s: '#ffffff', w: 1, o: 0.55 },
+{ d: 'M8 94H92', f: 'none', s: 'M', w: 4 },
+{ d: STAR4(84, 10, 7), f: '#ffffff', o: 0.9 }],
+oakleaf: [
+{ d: 'M50 96C48 80 46 70 40 64C30 70 18 66 20 56C10 54 6 44 14 38C8 30 14 20 24 22C24 12 34 6 42 12C46 4 54 4 58 12C66 6 76 12 76 22C86 20 92 30 86 38C94 44 90 54 80 56C82 66 70 70 60 64C54 70 52 80 50 96Z', f: 'M', s: 'K', w: 1.5 },
+{ d: 'M50 94V18M50 60L32 44M50 48L68 32M50 74L36 64M50 70L66 58', f: 'none', s: 'D', w: 2 },
+{ d: 'M70 80C70 72 86 72 86 80Z', f: 'D', s: 'K', w: 0.8 },
+{ d: 'M72 80C72 92 84 92 84 80Z', f: 'L', s: 'K', w: 0.8 }],
+moonstar: [
+{ d: 'M60 6C34 6 14 26 14 52C14 78 34 98 60 98C40 90 28 72 28 52C28 32 40 14 60 6Z', f: 'H', s: 'M', w: 1.5 },
+{ d: 'M72 28L76.5 41H90L79 49L83 62L72 54L61 62L65 49L54 41H67.5Z', f: 'L', s: 'D', w: 0.8 },
+{ d: STAR4(84, 78, 7) + STAR4(56, 82, 4) + STAR4(88, 14, 5), f: 'L' },
+{ d: 'M22 40C24 30 30 22 38 16', f: 'none', s: '#ffffff', w: 1.4, o: 0.5 }],
+clawmarks: [
+{ d: CIRC(50, 50, 40), f: 'D', s: 'M', w: 4 },
+{ d: 'M18 50C30 34 70 34 82 50C70 66 30 66 18 50Z', f: 'L' },
+{ d: 'M50 37C46 44 46 56 50 63C54 56 54 44 50 37Z', f: 'K' },
+{ d: 'M14 8C32 28 48 54 60 94L66 92C54 54 38 28 18 4ZM30 4C48 24 64 50 76 90L82 88C70 50 54 24 34 0ZM46 2C62 20 78 44 88 80L93 77C84 44 68 20 50 -1Z', f: 'H', s: 'K', w: 0.8, o: 0.95 }],
+sprout: [
+{ d: 'M50 4C64 4 72 12 74 22C86 22 94 32 90 44C96 54 88 64 76 62C70 70 58 70 50 64C42 70 30 70 24 62C12 64 4 54 10 44C6 32 14 22 26 22C28 12 36 4 50 4Z', f: 'L', s: 'D', w: 1.5, o: 0.92 },
+{ d: 'M50 52L36 38M50 52L66 40M50 58L50 30', f: 'none', s: 'M', w: 2.5 },
+{ d: 'M44 96C46 80 46 68 42 58L50 52L58 58C54 68 54 80 56 96Z', f: 'M', s: 'K', w: 1.2 },
+{ d: 'M44 96C36 92 28 94 22 98M56 96C64 92 72 94 78 98', f: 'none', s: 'M', w: 3 },
+{ d: CIRC(30, 40, 3.5) + CIRC(64, 28, 3.5) + CIRC(72, 50, 3.5) + CIRC(40, 24, 3.5) + CIRC(22, 52, 3), f: '#ffffff', o: 0.9 }],
+shard: [
+{ d: RING(16, 54, 9, 5) + RING(30, 54, 9, 5) + RING(70, 54, 9, 5) + RING(84, 54, 9, 5), f: 'none', s: 'M', w: 3.5 },
+{ d: 'M50 6L68 40L50 94L32 40Z', f: 'G', s: 'H', w: 2 },
+{ d: 'M50 6L58 40L50 94Z', f: 'L', o: 0.55 },
+{ d: 'M50 14L43 38L50 41Z', f: '#ffffff', o: 0.6 },
+{ d: 'M32 40H68', f: 'none', s: 'H', w: 1.2, o: 0.7 }],
+skull: [
+{ d: 'M16 30C30 20 40 34 50 25S72 20 84 30', f: 'none', s: 'L', w: 3 },
+{ d: 'M50 14C30 14 22 28 22 42C22 52 28 58 32 60V66H68V60C72 58 78 52 78 42C78 28 70 14 50 14Z', f: 'M', s: 'K', w: 1.5 },
+{ d: 'M34 66H66L62 82H38Z', f: 'M', s: 'K', w: 1.5 },
+{ d: 'M30 44a7 7.5 0 1 0 14 0a7 7.5 0 1 0-14 0ZM56 44a7 7.5 0 1 0 14 0a7 7.5 0 1 0-14 0ZM50 52L45 61H55Z', f: 'K' },
+{ d: 'M34 44a3 3 0 1 0 6 0a3 3 0 1 0-6 0ZM60 44a3 3 0 1 0 6 0a3 3 0 1 0-6 0Z', f: 'L' },
+{ d: 'M42 66V82M50 66V82M58 66V82', f: 'none', s: 'K', w: 1.6 },
+{ d: 'M27 25L29 17L32 24ZM59 22L62 14L64 22ZM74 25L78 18L79 27Z', f: 'L' },
+{ d: 'M36 52C36 60 34 64 35 70a2.4 2.4 0 1 0 2.8 0C37 64 39 60 39 52Z', f: 'L' }],
+demon: [
+{ d: 'M32 40C14 34 6 16 12 2C18 18 26 26 40 30Z', f: 'M', s: 'K', w: 1.2 },
+{ d: 'M68 40C86 34 94 16 88 2C82 18 74 26 60 30Z', f: 'M', s: 'K', w: 1.2 },
+{ d: 'M50 22C34 22 28 34 30 48L36 68L50 82L64 68L70 48C72 34 66 22 50 22Z', f: 'D', s: 'H', w: 2 },
+{ d: 'M32 42L50 35L68 42', f: 'none', s: 'H', w: 3 },
+{ d: 'M35 46L46 50L36 53ZM65 46L54 50L64 53Z', f: 'L' },
+{ d: 'M42 64L45 73L48 64ZM52 64L55 73L58 64Z', f: '#ffffff', o: 0.9 },
+{ d: RING(22, 90, 8, 5) + RING(35, 90, 8, 5) + RING(65, 90, 8, 5) + RING(78, 90, 8, 5), f: 'none', s: 'M', w: 3 }],
+infernal: [
+{ d: 'M50 2C58 16 72 20 70 38C78 32 80 24 78 16C92 30 90 54 78 66H22C10 54 8 30 22 16C20 24 22 32 30 38C28 20 42 16 50 2Z', f: 'L', o: 0.95 },
+{ d: 'M50 20C54 30 64 34 62 50H38C36 34 46 30 50 20Z', f: '#ffe08a', o: 0.95 },
+{ d: 'M22 62L36 50L52 55L66 48L80 60L74 82L56 94L34 92L20 78Z', f: 'K', s: 'M', w: 2.5 },
+{ d: 'M36 60L44 70L40 82M58 58L52 70L62 80M44 70H52', f: 'none', s: 'L', w: 3 },
+{ d: 'M30 66L36 60M68 62L74 70', f: 'none', s: 'H', w: 1.5, o: 0.6 }],
+hammer: [
+{ d: 'M50 0L53 14H47ZM2 50L16 47V53ZM98 50L84 47V53ZM15 15L26 22L22 26ZM85 15L78 26L74 22Z', f: 'H', o: 0.75 },
+{ d: 'M24 22H76V48H24Z', f: 'M', s: 'K', w: 1.5 },
+{ d: 'M24 29H76M24 41H76', f: 'none', s: 'K', w: 1.5, o: 0.6 },
+{ d: 'M46 48H54V92H46Z', f: 'D', s: 'K', w: 1.2 },
+{ d: 'M46 60H54M46 68H54M46 76H54', f: 'none', s: 'H', w: 1.6 },
+{ d: 'M50 27L56 35L50 43L44 35Z', f: 'G', s: 'H', w: 1.2 },
+{ d: 'M27 24H73', f: 'none', s: '#ffffff', w: 1.2, o: 0.55 }],
+libram: [
+{ d: RING(50, 12, 22, 7), f: 'none', s: 'L', w: 3.5 },
+{ d: WING(44, 50, 2, 30, 22, 5) + WING(56, 50, 98, 30, 22, 5), f: 'M', s: 'K', w: 1 },
+{ d: QUILLS(44, 50, 2, 30, 22, 5) + QUILLS(56, 50, 98, 30, 22, 5), f: 'none', s: 'K', w: 0.8, o: 0.5 },
+{ d: 'M26 44C36 40 44 42 50 48C56 42 64 40 74 44V84C64 80 56 82 50 88C44 82 36 80 26 84Z', f: 'P', s: 'M', w: 2.5 },
+{ d: 'M50 48V88', f: 'none', s: 'D', w: 1.8 },
+{ d: 'M32 54C38 52 42 53 46 56M32 62C38 60 42 61 46 64M32 70C38 68 42 69 46 72M54 56C58 53 62 52 68 54M54 64C58 61 62 60 68 62M54 72C58 69 62 68 68 70', f: 'none', s: 'D', w: 1.2, o: 0.6 }],
+shieldA: [
+{ d: 'M50 4L88 15V48C88 73 71 89 50 97C29 89 12 73 12 48V15Z', f: 'M', s: 'K', w: 1.5 },
+{ d: 'M50 13L79 22V48C79 68 66 81 50 88C34 81 21 68 21 48V22Z', f: 'D' },
+{ d: 'M46 20H54V84H46ZM27 41H73V49H27Z', f: 'M' },
+{ d: 'M42 45a8 8 0 1 0 16 0a8 8 0 1 0-16 0Z', f: 'G', s: 'H', w: 2 },
+{ d: 'M17 20a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0-4.8 0ZM78 20a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0-4.8 0ZM47.6 91a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0-4.8 0Z', f: 'H' },
+{ d: 'M50 4L88 15', f: 'none', s: '#ffffff', w: 1.4, o: 0.5 }],
+shieldH: [
+{ d: 'M14 20L2 10L18 14ZM86 20L98 10L82 14ZM16 62L2 68L14 54ZM84 62L98 68L86 54ZM50 4L44 -6H56Z', f: 'M', s: 'K', w: 1 },
+{ d: 'M50 4L88 15V48C88 73 71 89 50 97C29 89 12 73 12 48V15Z', f: 'M', s: 'K', w: 1.5 },
+{ d: 'M50 13L79 22V48C79 68 66 81 50 88C34 81 21 68 21 48V22Z', f: 'D' },
+{ d: 'M21 34L50 54L79 34V46L50 66L21 46Z', f: 'K', s: 'M', w: 1.5 },
+{ d: 'M50 37L54 45L62 46L55 51L57 60L50 55L43 60L45 51L38 46L46 45Z', f: 'M', s: 'K', w: 1 },
+{ d: 'M45 50a5 5 0 1 0 10 0a5 5 0 1 0-10 0Z', f: 'G', s: 'H', w: 1.2 },
+{ d: 'M17 20a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0-4.8 0ZM78 20a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0-4.8 0ZM47.6 91a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0-4.8 0Z', f: 'H' }],
+sword: [
+{ d: WING(45, 44, 6, 4, 15, 6) + WING(55, 44, 94, 4, 15, 6), f: 'L', s: 'D', w: 0.8, o: 0.95 },
+{ d: QUILLS(45, 44, 6, 4, 15, 6) + QUILLS(55, 44, 94, 4, 15, 6), f: 'none', s: 'D', w: 0.8, o: 0.55 },
+{ d: 'M43 30C36 40 41 48 38 58C46 52 43 42 46 36ZM57 30C64 40 59 48 62 58C54 52 57 42 54 36Z', f: '#ffd27a', o: 0.85 },
+{ d: 'M50 2L57 14V66H43V14Z', f: 'M', s: 'K', w: 1.2 },
+{ d: 'M50 10V62', f: 'none', s: 'D', w: 1.8 },
+{ d: 'M28 64H72L68 73H32Z', f: 'M', s: 'K', w: 1.2 },
+{ d: 'M46 73H54V88H46Z', f: 'D' },
+{ d: 'M50 64L55 68.5L50 73L45 68.5ZM44 93a6 6 0 1 0 12 0a6 6 0 1 0-12 0Z', f: 'G', s: 'H', w: 1.2 }]
+};
+// Top ornament by class, on a 140x34 grid; the medallion sits at 70,17.
+const PLATES = {
+Warrior: [
+{ d: BOTH('M56 13L20 6L26 12L6 13L22 18L8 24L32 22L56 25Z', 140), f: 'M', s: 'K', w: 0.8 },
+{ d: BOTH('M26 8L28 -3L33 9ZM40 10L43 1L46 11Z', 140), f: 'M', s: 'K', w: 0.6 },
+{ d: BOTH('M22 15L50 17', 140), f: 'none', s: 'H', w: 0.8, o: 0.6 }],
+Hunter: [
+{ d: BOTH('M56 18C44 16 32 14 16 6C24 12 26 14 18 17C30 18 34 19 30 23C38 21 46 21 56 23Z', 140), f: 'M', s: 'K', w: 0.8 },
+{ d: BOTH('M36 15C34 9 36 4 40 1C39 6 39 10 41 15ZM46 17C45 12 47 8 50 6C49 10 50 14 51 17ZM26 12C22 8 22 4 24 0C26 4 27 8 29 12Z', 140), f: 'M', s: 'K', w: 0.6 }],
+Rogue: [
+{ d: BOTH('M52 15L8 17L52 19Z', 140), f: 'M', s: 'K', w: 0.6 },
+{ d: BOTH('M52 9H56V25H52ZM54 22L22 30L54 25.5Z', 140), f: 'D', s: 'K', w: 0.6 },
+{ d: BOTH('M50 17L14 17', 140), f: 'none', s: '#ffffff', w: 0.6, o: 0.5 }],
+Priest: [
+{ d: BOTH('M58 16L8 3L58 18.5ZM58 19L12 18L58 21ZM58 22L16 32L58 24Z', 140), f: 'M', s: 'K', w: 0.5 },
+{ d: BOTH(STAR4(8, 3, 4) + STAR4(16, 32, 3.4), 140), f: 'L' },
+{ d: 'M52 4Q70 -10 88 4', f: 'none', s: 'L', w: 1.6 }],
+Shaman: [
+{ d: BOTH('M56 9H40V13H28V17H14V21H28V25H56Z', 140), f: 'M', s: 'K', w: 0.8 },
+{ d: BOTH('M18 21L14 33L20 27ZM30 25L28 35L33 27Z', 140), f: 'L', s: 'K', w: 0.5 },
+{ d: BOTH('M42 17L45 14L48 17L51 14L54 17', 140), f: 'none', s: 'L', w: 1.2 }],
+Mage: [
+{ d: BOTH('M56 10C40 6 22 10 6 21C24 14 40 14 56 18Z', 140), f: 'M', s: 'K', w: 0.8 },
+{ d: BOTH(STAR4(14, 7, 6) + STAR4(30, 26, 3.5), 140), f: 'L' },
+{ d: BOTH('M54 22C42 22 30 24 18 30', 140), f: 'none', s: 'M', w: 1.2, o: 0.8 }],
+Druid: [
+{ d: BOTH('M56 18C44 20 30 18 10 9', 140), f: 'none', s: 'M', w: 2 },
+{ d: BOTH('M44 19C42 13 46 9 50 8C50 13 48 17 44 19ZM32 18C28 13 31 8 35 6C36 11 35 16 32 18ZM20 14C15 11 16 5 19 3C22 7 23 11 20 14Z', 140), f: 'M', s: 'K', w: 0.6 },
+{ d: BOTH(CIRC(10, 9, 2.4), 140), f: 'G' }],
+Warlock: [
+{ d: 'M70 17L58 7L54 13L42 3L40 12L26 5L26 14L9 11L19 21L35 19L47 25L59 23Z', f: 'M', s: 'K', w: 0.8 },
+{ d: 'M70 17L82 7L86 13L98 3L100 12L114 5L114 14L131 11L121 21L105 19L93 25L81 23Z', f: 'M', s: 'K', w: 0.8 },
+{ d: 'M61 6C58 1 60 -3 63 -4C62 0 63 3 66 5ZM79 6C82 1 80 -3 77 -4C78 0 77 3 74 5Z', f: 'M', s: 'K', w: 0.8 }],
+Paladin: [
+{ d: WING(66, 16, 14, 6, 13, 5) + WING(74, 16, 126, 6, 13, 5), f: 'M', s: 'K', w: 0.8 },
+{ d: QUILLS(66, 16, 14, 6, 13, 5) + QUILLS(74, 16, 126, 6, 13, 5), f: 'none', s: 'K', w: 0.6, o: 0.45 },
+{ d: 'M70 -6V0M62 -3L65 1M78 -3L75 1', f: 'none', s: 'L', w: 1.6 }]
+};
+const CORNERS = {
+warNotched: [
+{ d: 'M3 41V3H41', f: 'none', s: 'M', w: 2.6 },
+{ d: 'M8 41V8H41', f: 'none', s: 'M', w: 1, o: 0.55 },
+{ d: 'M1 17L7 20L1 23ZM17 1L20 7L23 1Z', f: 'K' },
+{ d: DROP(12, 18, 0.5), f: 'L' },
+{ d: CIRC(5, 5, 2.4), f: 'G', s: 'H', w: 0.8 }],
+axe: [
+{ d: 'M3 41V16M16 3H41', f: 'none', s: 'M', w: 2.4 },
+{ d: 'M8 41V24M24 8H41', f: 'none', s: 'M', w: 1, o: 0.55 },
+{ d: 'M1 1C14 -1 25 6 27 17C19 13 11 15 7 23C2 17 -1 8 1 1Z', f: 'M', s: 'K', w: 0.6 },
+{ d: 'M30 9C32 5 30 2 28 0C34 2 37 6 34 11Z', f: 'L' },
+{ d: CIRC(9, 9, 2.6), f: 'G', s: 'H', w: 0.8 }],
+bulwark: [
+{ d: 'M0 0H41V7H7V41H0Z', f: 'M', s: 'K', w: 0.8 },
+{ d: 'M11 41V11H41', f: 'none', s: 'M', w: 1.2, o: 0.6 },
+{ d: CIRC(3.5, 3.5, 1.6) + CIRC(20, 3.5, 1.6) + CIRC(3.5, 20, 1.6) + CIRC(35, 3.5, 1.6) + CIRC(3.5, 35, 1.6), f: 'H' },
+{ d: 'M13 13H19V19H13Z', f: 'G', s: 'H', w: 1 }],
+antler: [
+{ d: 'M3 41V9Q3 3 9 3H41', f: 'none', s: 'M', w: 2.2 },
+{ d: 'M6 6C14 12 16 20 14 30C17 25 19 20 19 15C22 18 24 22 24 27C26 19 24 12 19 8C25 8 30 10 34 14C32 8 26 4 17 4Z', f: 'M', s: 'K', w: 0.6 },
+{ d: CIRC(6, 6, 2.4), f: 'G', s: 'H', w: 0.8 }],
+arrow: [
+{ d: 'M7 4H42M4 7V42', f: 'none', s: '#8a6440', w: 2 },
+{ d: 'M0 0L9 2L2 9Z', f: 'H', s: 'K', w: 0.6 },
+{ d: 'M34 4L39 0H44L38 4L44 8H39ZM4 34L0 39V44L4 38L8 44V39Z', f: 'L', s: 'K', w: 0.4 },
+{ d: 'M10 41V10H41', f: 'none', s: 'M', w: 1, o: 0.5 }],
+trapteeth: [
+{ d: 'M3 41V3H41', f: 'none', s: 'M', w: 2.4 },
+{ d: 'M9 3L12 9L15 3ZM18 3L21 9L24 3ZM27 3L30 9L33 3ZM3 9L9 12L3 15ZM3 18L9 21L3 24ZM3 27L9 30L3 33Z', f: 'H', s: 'K', w: 0.4 },
+{ d: CIRC(7, 7, 3.4), f: 'none', s: 'L', w: 1.6 }],
+drip: [
+{ d: 'M12 2L42 3.5L12 5Z', f: 'M', s: 'K', w: 0.5 },
+{ d: 'M2 12L3.5 42L5 12Z', f: 'M', s: 'K', w: 0.5 },
+{ d: DROP(22, 11, 0.5) + DROP(32, 10, 0.4) + DROP(11, 22, 0.5) + DROP(10, 32, 0.4), f: 'L' },
+{ d: CIRC(5.5, 5.5, 3), f: 'G', s: 'H', w: 0.8 }],
+dagger: [
+{ d: 'M3 41V12Q3 3 12 3H41', f: 'none', s: 'M', w: 2.2 },
+{ d: 'M15 8H36L42 9.5L36 11H15ZM8 15V36L9.5 42L11 36V15Z', f: 'M', s: 'K', w: 0.5 },
+{ d: 'M13 5V14M5 13H14', f: 'none', s: 'D', w: 2.5 },
+{ d: CIRC(7, 7, 2.4), f: 'G', s: 'H', w: 0.8 }],
+smoke: [
+{ d: 'M3 41C3 30 8 26 6 18C4 10 10 4 18 6C26 8 30 3 41 3', f: 'none', s: 'M', w: 2 },
+{ d: 'M10 30C12 24 18 26 16 20C14 14 20 12 24 14', f: 'none', s: 'L', w: 1.4, o: 0.8 },
+{ d: 'M22 10C26 8 30 12 34 9', f: 'none', s: 'L', w: 1.2, o: 0.6 },
+{ d: CIRC(6, 6, 2.2), f: 'G', s: 'H', w: 0.8 }],
+bubble: [
+{ d: 'M3 41A38 38 0 0 1 41 3', f: 'none', s: 'M', w: 2.4 },
+{ d: 'M10 41A31 31 0 0 1 41 10', f: 'none', s: 'L', w: 1.4, o: 0.8 },
+{ d: 'M17 41A24 24 0 0 1 41 17', f: 'none', s: 'M', w: 1, o: 0.5 },
+{ d: CIRC(10, 10, 3), f: 'G', s: 'H', w: 0.8 }],
+cathedral: [
+{ d: 'M3 41V20Q3 3 20 3H41', f: 'none', s: 'M', w: 2.4 },
+{ d: 'M9 41V24Q9 9 24 9H41', f: 'none', s: 'M', w: 1, o: 0.55 },
+{ d: CIRC(9, 9, 3) + CIRC(16, 5.5, 2.4) + CIRC(5.5, 16, 2.4), f: 'none', s: 'L', w: 1.2 },
+{ d: CIRC(9, 9, 1.4), f: 'G' }],
+void: [
+{ d: 'M3 41V10Q3 3 10 3H41', f: 'none', s: 'M', w: 2.2 },
+{ d: 'M6 30C14 30 18 24 14 18C10 12 16 6 22 10C26 13 24 18 20 17', f: 'none', s: 'L', w: 1.8 },
+{ d: 'M30 6C30 12 26 14 22 12', f: 'none', s: 'L', w: 1.2, o: 0.7 },
+{ d: CIRC(12, 25, 1) + CIRC(16, 15, 1), f: 'L' },
+{ d: CIRC(6, 6, 2.4), f: 'G', s: 'H', w: 0.8 }],
+totemCorner: [
+{ d: 'M0 0H22V6H14V14H6V22H0Z', f: 'M', s: 'K', w: 0.6 },
+{ d: 'M0 26H6V41H0ZM26 0H41V6H26Z', f: 'M', s: 'K', w: 0.5, o: 0.85 },
+{ d: 'M8 9L11 6L14 9L17 6', f: 'none', s: 'L', w: 1.4 },
+{ d: 'M3 22L1 32L5 29L3 37', f: 'none', s: 'L', w: 1.2 },
+{ d: CIRC(4, 4, 2), f: 'G' }],
+stormCorner: [
+{ d: 'M3 41V3H41', f: 'none', s: 'M', w: 2.4 },
+{ d: 'M8 41V8H41', f: 'none', s: 'M', w: 1, o: 0.5 },
+{ d: 'M16 3L11 11H17L12 19M3 16L11 21V15L19 20', f: 'none', s: 'L', w: 1.8 },
+{ d: CIRC(5, 5, 2.4), f: 'G', s: 'H', w: 0.8 }],
+wave: [
+{ d: 'M3 41V18C3 8 10 3 20 3H41', f: 'none', s: 'M', w: 2.2 },
+{ d: 'M8 28C8 15 18 8 29 10C23 12 19 16 21 22C23 27 16 31 12 27', f: 'none', s: 'L', w: 1.8 },
+{ d: CIRC(31, 8, 1.4) + CIRC(35, 12, 1) + CIRC(8, 32, 1.2), f: 'L' },
+{ d: CIRC(6, 6, 2.2), f: 'G', s: 'H', w: 0.8 }],
+runeCorner: [
+{ d: 'M3 41V22M22 3H41', f: 'none', s: 'M', w: 2.4 },
+{ d: 'M3 22A19 19 0 0 1 22 3', f: 'none', s: 'M', w: 1.4 },
+{ d: CIRC(10, 10, 6.5), f: 'none', s: 'L', w: 1.3 },
+{ d: STAR4(10, 10, 5), f: 'L' },
+{ d: CIRC(30, 6, 1.2) + CIRC(6, 30, 1.2), f: 'L' }],
+ember: [
+{ d: 'M3 41V8Q3 3 8 3H41', f: 'none', s: 'M', w: 2.2 },
+{ d: 'M10 3C8 9 14 12 12 18C16 14 18 10 16 6C20 8 22 12 20 16C24 12 24 6 20 3Z', f: 'L', o: 0.95 },
+{ d: 'M3 10C9 8 12 14 18 12C14 16 10 18 6 16C8 20 12 22 16 20C12 24 6 24 3 20Z', f: 'L', o: 0.95 },
+{ d: 'M13 6C13 10 15 11 14 14', f: 'none', s: '#ffe08a', w: 1.4 },
+{ d: CIRC(5, 5, 2), f: 'G' }],
+ice: [
+{ d: 'M3 41V18M18 3H41', f: 'none', s: 'M', w: 2.4 },
+{ d: 'M8 41V24M24 8H41', f: 'none', s: 'M', w: 1, o: 0.55 },
+{ d: 'M0 0L16 5L9 8L24 13L9 14L14 24L6 18L5 26L0 12Z', f: 'L', s: 'H', w: 0.6, o: 0.9 },
+{ d: 'M2 2L13 11', f: 'none', s: '#ffffff', w: 0.8, o: 0.7 },
+{ d: STAR4(30, 8, 3) + STAR4(8, 32, 2.5), f: '#ffffff', o: 0.9 }],
+moon: [
+{ d: 'M3 41V22M26 3H41', f: 'none', s: 'M', w: 2.2 },
+{ d: 'M8 41V26M28 8H41', f: 'none', s: 'M', w: 1, o: 0.5 },
+{ d: 'M16 1C6 3 1 12 3 21C5 14 10 10 17 9C15 7 14 4 16 1Z', f: 'H', s: 'M', w: 0.6 },
+{ d: STAR4(22, 12, 4) + STAR4(10, 28, 2.5) + STAR4(33, 15, 2), f: 'L' }],
+claw: [
+{ d: 'M3 41V24M24 3H41', f: 'none', s: 'M', w: 2.4 },
+{ d: 'M8 41V28M28 8H41', f: 'none', s: 'M', w: 1, o: 0.55 },
+{ d: 'M2 12C7 9 10 6 12 1L14 2C12 8 9 11 4 14ZM4 20C11 16 16 11 19 3L21 4C18 13 13 18 6 22ZM8 26C16 22 22 15 26 6L28 7C24 17 18 24 10 28Z', f: 'L', s: 'K', w: 0.4 }],
+leaf: [
+{ d: 'M3 41C4 28 2 18 6 10C10 4 18 3 41 3', f: 'none', s: 'M', w: 2 },
+{ d: 'M9 41C10 32 9 24 12 17', f: 'none', s: 'M', w: 1, o: 0.4 },
+{ d: 'M8 22C4 18 4 12 8 10C10 14 10 18 8 22ZM20 8C18 4 22 2 26 3C26 6 24 8 20 8ZM12 31C8 31 6 27 6 25C10 25 12 27 12 31ZM31 7C31 3 35 1 38 2C37 5 35 7 31 7Z', f: 'L', s: 'K', w: 0.4 },
+{ d: CIRC(9, 9, 2.4), f: 'G', s: 'H', w: 0.8 }],
+class: [
+{ d: 'M3 41V12Q3 3 12 3H41', f: 'none', s: 'M', w: 2.5 },
+{ d: 'M8 41V15Q8 8 15 8H41', f: 'none', s: 'M', w: 1, o: 0.55 },
+{ d: 'M14 14C22 13 25 21 19 24C15 26 12 21 16 19', f: 'none', s: 'M', w: 1.4 },
+{ d: 'M3 27C7 27 9 31 7 34M27 3C27 7 31 9 34 7', f: 'none', s: 'M', w: 1.2 },
+{ d: 'M5 0L10 5L5 10L0 5Z', f: 'G', s: 'H', w: 1 }],
+affliction: [
+{ d: 'M3 41V10Q3 3 10 3H41', f: 'none', s: 'M', w: 2.4 },
+{ d: 'M3 17L10 19.5L3 22ZM3 29L9 31L3 33ZM17 3L19.5 10L22 3ZM29 3L31 9L33 3Z', f: 'M', s: 'K', w: 0.6 },
+{ d: 'M7 7C15 8 19 16 13 21C10 23 7 20 10 18', f: 'none', s: 'L', w: 1.4, o: 0.9 },
+{ d: 'M24 7C25 11 27 12 27 15', f: 'none', s: 'M', w: 1.1 },
+{ d: 'M27 15a2.2 2.2 0 1 0 0.1 0Z', f: 'L' }],
+demonology: [
+{ d: 'M3 41V3H41', f: 'none', s: 'M', w: 2.6 },
+{ d: 'M14 3C23 3 31 7 37 15C30 11 22 9 14 9Z', f: 'M', s: 'K', w: 0.6 },
+{ d: 'M3 14C3 23 7 31 15 37C11 30 9 22 9 14Z', f: 'M', s: 'K', w: 0.6 },
+{ d: 'M10 3.5a6.5 6.5 0 1 0 0.1 0Z', f: 'D', s: 'L', w: 1.1 },
+{ d: 'M10 5.8L13.8 12.6H6.2Z', f: 'none', s: 'L', w: 1.1 }],
+destruction: [
+{ d: 'M3 41V3H41', f: 'none', s: 'M', w: 2.6 },
+{ d: 'M8 41V27L11 23L8 19V8H19L23 11L27 8H41', f: 'none', s: 'M', w: 1, o: 0.6 },
+{ d: 'M12 3C14 9 10 11 13 16C15 12 18 11 17 3Z', f: 'L', o: 0.95 },
+{ d: 'M3 12C9 14 11 10 16 13C12 15 11 18 3 17Z', f: 'L', o: 0.95 },
+{ d: 'M0 0L9 5L18 18L5 9Z', f: 'M', s: 'K', w: 0.6 }],
+holy: [
+{ d: 'M3 41V15Q3 3 15 3H41', f: 'none', s: 'M', w: 2.4 },
+{ d: 'M9 41V19Q9 9 19 9H41', f: 'none', s: 'M', w: 1, o: 0.55 },
+{ d: 'M11 5.5a5.5 5.5 0 1 0 0.1 0Z', f: 'none', s: 'L', w: 1.5 },
+{ d: 'M11 -1V3M-1 11H3M2.5 2.5L5 5M19.5 2.5L17 5M2.5 19.5L5 17M23 11H19M11 23V19', f: 'none', s: 'L', w: 1.2 },
+{ d: 'M11 8.5L13.5 11L11 13.5L8.5 11Z', f: 'G' }],
+protection: [
+{ d: 'M0 0H33L27 7H7V27L0 33Z', f: 'M', s: 'K', w: 0.8 },
+{ d: 'M7 41V7H41', f: 'none', s: 'M', w: 1.2, o: 0.6 },
+{ d: 'M2.4 3.5a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0ZM18.4 3.5a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0ZM2.4 19.5a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0Z', f: 'H' },
+{ d: 'M2 41V32M41 2H32', f: 'none', s: 'M', w: 2.4 },
+{ d: 'M10 10H16V16H10Z', f: 'G', s: 'H', w: 1 }],
+protectionH: [
+{ d: 'M0 0H33L27 7H7V27L0 33Z', f: 'M', s: 'K', w: 0.8 },
+{ d: 'M12 0L16 -7L20 0ZM24 0L27 -5L30 0ZM0 12L-7 16L0 20ZM0 24L-5 27L0 30Z', f: 'M', s: 'K', w: 0.6 },
+{ d: 'M2.4 3.5a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0ZM18.4 3.5a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0ZM2.4 19.5a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0Z', f: 'H' },
+{ d: 'M7 41V7H41', f: 'none', s: 'M', w: 1.2, o: 0.6 },
+{ d: 'M10 10H16V16H10Z', f: 'G', s: 'H', w: 1 }],
+retribution: [
+{ d: 'M12 2L42 3.5L12 5.2Z', f: 'M', s: 'K', w: 0.5 },
+{ d: 'M2 12L3.5 42L5.2 12Z', f: 'M', s: 'K', w: 0.5 },
+{ d: 'M1 15L15 1L18 4L4 18Z', f: 'M', s: 'K', w: 0.8 },
+{ d: 'M9 5.2a3.8 3.8 0 1 0 0.1 0Z', f: 'G', s: 'H', w: 1 },
+{ d: 'M18 8C20 11 17 13 20 16M8 18C11 20 13 17 16 20', f: 'none', s: 'L', w: 1.2, o: 0.85 }]
+};
+const KIND = {
+rise: { w: '3px', h: '3px', r: '50%' }, mote: { w: '4px', h: '4px', r: '50%' },
+wisp: { w: '6px', h: '6px', r: '50%' }, rune: { w: '5px', h: '5px', r: '1px' }, glint: { w: '4px', h: '4px', r: '50%' },
+fall: { w: '3px', h: '3px', r: '50%' }, spark: { w: '12px', h: '2px', r: '1px' }, leaf: { w: '7px', h: '4px', r: '0 70%' }
+};
+const TOP = { rise: () => '100%', mote: () => '78%', wisp: () => '92%', rune: () => '96%', glint: i => ((i * 29 + 7) % 86 + 6) + '%', fall: () => '-6px', spark: () => '88%', leaf: () => '-6px' };
+const parts = (anim, colors, base) => Array.from({ length: 10 }, (_, i) => ({
+...KIND[anim], anim, color: colors[i % colors.length], top: TOP[anim](i),
+left: ((i * 37 + 9) % 96) + '%', dur: (base + (i % 4) * 0.7).toFixed(1) + 's', delay: '-' + (i * base / 10 * 1.3).toFixed(2) + 's'
+}));
+const pad = (list, n) => { const out = list.slice(0, n); while (out.length < n) out.push({ d: 'M0 0', f: 'none' }); return out; };
+let gidN = 0;
+const dress = (t, cls) => {
+const gid = 'gm' + (++gidN);
+const fillTok = v => ({ M: 'url(#' + gid + ')', H: t.metalHi, D: t.glowDeep, L: t.glow, G: t.gem, K: '#0d0e11', P: '#f6edd6' })[v] || v;
+const strokeTok = v => v === 'M' ? t.metal : fillTok(v);
+const fix = k => ({ d: k.d, f: fillTok(k.f || 'none'), s: strokeTok(k.s || 'none'), w: k.w || 0, o: k.o ?? 1 });
+const out = { ...t, gid, mFill: 'url(#' + gid + ')', hasRole: !!t.role, roleGlyph: ROLE[t.role] || '', chip: t.chip || (t.role ? t.role : 'Before level 10') };
+pad(EMBLEMS[t.emblem], 8).forEach((k, i) => { out['e' + (i + 1)] = fix(k); });
+pad(PLATES[cls], 3).forEach((k, i) => { out['p' + (i + 1)] = fix(k); });
+pad(CORNERS[t.corner], 5).forEach((k, i) => { out['k' + (i + 1)] = fix(k); });
+return out;
+};
+const lockLow = { zone: 'Sen’jin & Razor Hill', band: 'Lv 5-10', words: 'half done', zpct: '48%',
+head: 'Kill 4 Razormane Quilboars and 4 Scouts at the huts west of town', sub: '', pct: '50%', count: '3/4 · 1/4',
+then1: 'Gather 8 Prickly Pear Fruit among the quilboar huts', then2: 'Kill 4 Razormane Dustrunners and 4 Battleguards in the camps further west', next: 'Next: North Durotar & Orgrimmar · Lv 10' };
+const lock = { zone: 'Ashenvale', band: 'Lv 21-23', words: 'half done', zpct: '52%',
+head: 'Kill 8 Thistlefur Avengers and 8 Thistlefur Shamans', sub: '(23-24) around Thistlefur Village', pct: '56%', count: '5/8 · 4/8',
+then1: 'Open the Troll Chests in the tunnels of Thistlefur Hold for 8 Troll Charms', then2: 'Accept Freedom to Ruul from Ruul Snowhoof', next: 'Next: Hillsbrad Foothills · Lv 22' };
+const pallyLow = { zone: 'Goldshire & East Elwynn', band: 'Lv 5-11', words: 'half done', zpct: '46%',
+head: 'Kill 4 Murloc Streamrunners and 7 Murlocs around the lake', sub: '', pct: '45%', count: '2/4 · 3/7',
+then1: 'Search the junk piles on the east shore for 6 Shiny Junk', then2: 'Turn in Slimy Menace to Jason Mathers', next: 'Next: Westfall · Lv 11' };
+const pally = { zone: 'Duskwood & Redridge', band: 'Lv 25-28', words: 'a quarter done', zpct: '30%',
+head: 'Kill 15 Skeletal Horrors and 15 Skeletal Fiends in Raven Hill Cemetery', sub: 'Avoid Mor’Ladim', pct: '47%', count: '9/15 · 5/15',
+then1: 'Turn in Deliveries to Sven to Sven Yorgen', then2: 'Accept Sven’s Revenge from Sven Yorgen', next: 'Next: Wetlands & Ashenvale · Lv 28' };
+const pallyH = { zone: 'Ashenvale & Thousand Needles', band: 'Lv 26-30', words: 'just started', zpct: '12%',
+head: 'Kill 12 Befouled Water Elementals at Mystral Lake, then scout the island gazebo', sub: '', pct: '58%', count: '7/12',
+then1: 'Kill Tideress in the lake', then2: 'Plant Karang’s Banner on the Totem Mound, guard it and kill Chief Murgut', next: 'Next: Hillsbrad & Arathi · Lv 29' };
+const Z = (zone, band, words, zpct, head, sub, pct, count, then1, then2, next) => ({ zone, band, words, zpct, head, sub, pct, count, then1, then2, next });
+const C_ = {
+warLow: Z('Kharanos & Brewnall', 'Lv 5-9', 'half done', '50%', 'Kill 6 Ice Claw Bears, 8 Elder Crag Boars and 8 Snow Leopards in the hills by the lake', '', '46%', '4/6 · 5/8 · 2/8',
+'Kill Leper Gnomes for 8 Restabilization Cogs and 8 Gyromechanic Gears', 'Kill 5 Frostmane Headhunters at the mouth and explore Frostmane Hold', 'Next: East Dun Morogh · Lv 9'),
+war: Z('Wetlands', 'Lv 24-25', 'three quarters done', '74%', 'Kill 10 Mottled Screechers and 10 Mottled Raptors in the hills west of the site', '', '50%', '6/10 · 4/10',
+'Turn in Ormer’s Revenge to Ormer Ironbraid', 'Turn in Uncovering the Past to Prospector Whelgar', 'Next: Duskwood & Redridge · Lv 25'),
+hunLow: Z('Dolanaar & Teldrassil', 'Lv 6-12', 'a quarter done', '28%', 'Collect 6 Soft Nightsaber Pelts from the nightsabers', '', '67%', '4/6',
+'Turn in A Troubling Breeze to Gaerolas Talvethren', 'Accept Gnarlpine Corruption from Gaerolas Talvethren', 'Next: Darkshore · Lv 12'),
+hun: Z('Darkshore', 'Lv 12-17', 'half done', '54%', 'Collect 8 Grell Earrings from the Wild Grells and Vile Sprites', '', '63%', '5/8',
+'Turn in Bashal’Aran to Asterion', 'Accept Bashal’Aran from Asterion', 'Next: Darkshore (north & south) · Lv 17'),
+rogLow: Z('Brill', 'Lv 5-10', 'a quarter done', '30%', 'Collect 7 Putrid Claws from Rotting Dead and Ravaged Corpses south of town', '', '43%', '3/7',
+'Collect 5 Vials of Darkhound Blood from Darkhounds around town', 'Collect 5 Duskbat Pelts from duskbats', 'Next: Tirisfal: Shadowvale & East · Lv 10'),
+rog: Z('Hillsbrad Foothills', 'Lv 22-25', 'half done', '46%', 'Kill 10 Syndicate Rogues and 10 Syndicate Watchmen in the camps on the way to Durnholde', '', '50%', '7/10 · 3/10',
+'Take the keys from Jailors Eston and Marlgen', 'Turn in Scout Support to Deathstalker Masoj', 'Next: Stonetalon & South Barrens · Lv 24'),
+priLow: Z('Northshire Valley', 'Lv 1-5', 'just started', '10%', 'Kill 10 Kobold Vermin north of the abbey', '', '60%', '6/10',
+'A kobold drops a Nibbled-On Book: right-click it to start the quest', 'Collect 8 Tough Wolf Meat from the wolves around the abbey', 'Next: Goldshire & East Elwynn · Lv 5'),
+pri: Z('Loch Modan', 'Lv 13-17', 'a quarter done', '22%', 'Kill 10 Stonesplinter Troggs and 10 Scouts (11-12) in the first camp', '', '65%', '8/10 · 5/10',
+'Turn in In Defense of the King’s Lands to Mountaineer Cobbleflint', 'Accept In Defense of the King’s Lands from Mountaineer Gravelgaw', 'Next: Darkshore (north & south) · Lv 17'),
+shaLow: Z('Bloodhoof Village', 'Lv 5-10', 'half done', '52%', 'Kill 10 Palemane Tanners, 8 Skinners and 5 Poachers at Palemane Rock', '', '48%', '7/10 · 3/8 · 1/5',
+'Collect 8 Trophy Swoop Quills from swoops as you cross the plains', 'Turn in Poison Water to Mull Thunderhorn', 'Next: North Mulgore & Thunder Bluff · Lv 9'),
+sha: Z('The Barrens & Stonetalon', 'Lv 15-21', 'a quarter done', '26%', 'Kill 8 Geomancers and 8 Defenders in the east end of the camp', 'Kreenig Snarlsnout drops the tusk', '69%', '5/8 · 6/8',
+'Pick up the Crossroads’ Supply Crates in the camp', 'Turn in Wharfmaster Dizzywig to Wharfmaster Dizzywig', 'Next: Ashenvale · Lv 21'),
+magLow: Z('Coldridge Valley', 'Lv 1-5', 'half done', '45%', 'Kill 6 Rockjaw Troggs and 6 Burly Rockjaw Troggs on the valley floor', '', '58%', '5/6 · 2/6',
+'Turn in A New Threat to Balir Frosthammer', 'Turn in Coldridge Valley Mail Delivery to Talin Keeneye', 'Next: Kharanos & Brewnall · Lv 5'),
+mag: Z('Loch Modan & Redridge', 'Lv 19-21', 'just started', '12%', 'Collect 8 Carved Stone Idols from the troggs east of the site', '', '38%', '3/8',
+'Turn in Gathering Idols to Magmar Fellhew', 'Accept Crocolisk Hunting from Marek Ironheart', 'Next: Darkshore (Master’s Glaive) · Lv 21'),
+druLow: Z('Camp Narache', 'Lv 1-5', 'half done', '55%', 'Collect 10 Mountain Cougar Pelts from cougars in the hills south of camp', '', '60%', '6/10',
+'Turn in Rites of the Earthmother to Seer Graytongue', 'Accept Rite of Strength from Seer Graytongue', 'Next: Bloodhoof Village · Lv 5'),
+dru: Z('Barrens: The Crossroads', 'Lv 12-16', 'a quarter done', '24%', 'Collect 12 Raptor Heads from Sunscale raptors (keep killing them on every loop)', '', '58%', '7/12',
+'Kill 8 Water Seekers, 8 Thornweavers and 3 Hunters in the western half of the Razormane camp', 'Pick up the Crossroads’ Supply Crates in the Razormane camp', 'Next: The Barrens & Stonetalon · Lv 15')
+};
+const LOOK = (metal, metalHi, metalLo, glow, glowDeep, gem, base, cardA, cardB, p) => ({
+metal, metalHi, metalLo, metalDim: hexA(metal, 0.45), glow, glowDeep, glowSoft: hexA(glow, 0.24), gem,
+panel: 'linear-gradient(180deg, ' + base[0] + ', ' + base[1] + ')', card: 'linear-gradient(160deg, ' + hexA(cardA, 0.15) + ', ' + hexA(cardB, 0.05) + ')', parts: p });
+const NEW_CLASSES = {
+Warrior: { cls: '#C69B6D', who: 'Dwarf Warrior: Lv 8 in Dun Morogh for the class look, Lv 24 in the Wetlands for the specs', specs: [
+{ ...C_.warLow, spec: 'Warrior', emblem: 'warcrest', corner: 'class', feel: 'A sellsword’s kit: a round shield over crossed blades, in plain steel and leather tan.',
+...LOOK('#b8b2a8', '#f2ede4', '#4d4840', '#e6c094', '#6e4a26', '#C69B6D', ['#17140f', '#100e0b'], '#C69B6D', '#C69B6D', parts('mote', ['#e6c094', '#C69B6D', '#fff0dc'], 5.4)) },
+{ ...C_.war, spec: 'Arms', role: 'Damage', emblem: 'poleaxe', corner: 'warNotched', feel: 'Master of arms: a great axe with a bloodied edge, on notched steel.',
+...LOOK('#aab1b9', '#f4f6f8', '#3f454d', '#e8603f', '#8b1e1e', '#C69B6D', ['#18130f', '#110d0b'], '#d8462f', '#C69B6D', parts('spark', ['#ffb15c', '#e8603f', '#ffe0b0'], 2.6)) },
+{ ...C_.war, spec: 'Fury', role: 'Damage', emblem: 'dualaxes', corner: 'axe', feel: 'Rage unbound: twin axes crossed over a roar of red fire, on hacked iron.',
+...LOOK('#9a8f88', '#e6dcd4', '#3a2f2a', '#ff4a2a', '#7a1206', '#C69B6D', ['#1d0f0c', '#140a08'], '#ff4a2a', '#7a1206', parts('rise', ['#ff4a2a', '#ff8a4a', '#ffc07a'], 2.4)) },
+{ ...C_.war, spec: 'Protection', role: 'Tank', emblem: 'towerwall', corner: 'bulwark', feel: 'The shield wall: a studded kite shield over a sword, with bolted plate bands on the corners.',
+...LOOK('#b9bec6', '#ffffff', '#4a5058', '#ffd27a', '#6e4a12', '#C69B6D', ['#14151a', '#0e0f13'], '#ffd27a', '#C69B6D', parts('glint', ['#ffffff', '#ffe6b0', '#ffd27a'], 2.4)) }] },
+Hunter: { cls: '#AAD372', who: 'Night Elf Hunter: Lv 8 in Teldrassil for the class look, Lv 15 in Darkshore for the specs', specs: [
+{ ...C_.hunLow, spec: 'Hunter', emblem: 'bow', corner: 'class', feel: 'A ranger of the wilds: a drawn recurve bow, in worn bronze and the class green.',
+...LOOK('#b59c74', '#f0dfbc', '#54432a', '#c4e88f', '#4d6a24', '#AAD372', ['#12150f', '#0d100b'], '#AAD372', '#AAD372', parts('leaf', ['#c4e88f', '#AAD372', '#e0f2c0'], 5.6)) },
+{ ...C_.hun, spec: 'Beast Mastery', role: 'Damage', emblem: 'paw', corner: 'antler', feel: 'One with the pack: a great paw print between two fangs, with antlers growing along the frame.',
+...LOOK('#b08a5a', '#f2d7a8', '#4e3618', '#ffb35c', '#7a3e12', '#AAD372', ['#19130c', '#110d08'], '#ffb35c', '#AAD372', parts('mote', ['#ffb35c', '#ffd8a0', '#AAD372'], 4.0)) },
+{ ...C_.hun, spec: 'Marksmanship', role: 'Damage', emblem: 'target', corner: 'arrow', feel: 'The perfect shot: an arrow buried in a target, with fletched arrows along the edges.',
+...LOOK('#c3c8cc', '#ffffff', '#50565c', '#ffe14d', '#6e5a08', '#AAD372', ['#15150f', '#0f0f0b'], '#ffe14d', '#AAD372', parts('spark', ['#fff2a0', '#ffe14d', '#ffffff'], 2.2)) },
+{ ...C_.hun, spec: 'Survival', role: 'Damage', emblem: 'trap', corner: 'trapteeth', feel: 'Hunter’s cunning: a sprung bear trap under a spear, with trap teeth on the corners.',
+...LOOK('#9aa384', '#dfe8c4', '#3c4430', '#7fd08a', '#245c30', '#AAD372', ['#10150f', '#0b0f0a'], '#7fd08a', '#AAD372', parts('leaf', ['#7fd08a', '#c4e88f', '#a6865a'], 4.8)) }] },
+Rogue: { cls: '#FFF468', who: 'Undead Rogue: Lv 7 in Tirisfal for the class look, Lv 23 in Hillsbrad for the specs', specs: [
+{ ...C_.rogLow, spec: 'Rogue', emblem: 'daggers', corner: 'class', feel: 'A cutpurse’s kit: two crossed daggers in dark steel, with a glint of the class yellow.',
+...LOOK('#a7a7a0', '#efefe8', '#45453f', '#fff27a', '#6b6418', '#FFF468', ['#141410', '#0e0e0b'], '#FFF468', '#FFF468', parts('wisp', ['#8a8a84', '#fff27a', '#b0b0a8'], 6.0)) },
+{ ...C_.rog, spec: 'Assassination', role: 'Damage', emblem: 'poisonblade', corner: 'drip', feel: 'Death in a drop: a dagger dripping venom beside a poison vial, with drops falling from the blades.',
+...LOOK('#9fa59a', '#e4eadf', '#3c4239', '#c6ff3a', '#4c6a08', '#FFF468', ['#12150d', '#0c0f09'], '#c6ff3a', '#4c6a08', parts('fall', ['#c6ff3a', '#e4ff8a', '#7da81a'], 4.4)) },
+{ ...C_.rog, spec: 'Combat', role: 'Damage', emblem: 'cutlass', corner: 'dagger', feel: 'The brawler’s blades: a swashbuckler’s cutlass crossed with a dirk, on brass-bound edges.',
+...LOOK('#c9a45c', '#f8e2a8', '#5c4318', '#ffd34a', '#8a5a0a', '#FFF468', ['#18140b', '#110e08'], '#ffd34a', '#FFF468', parts('spark', ['#ffe08a', '#ffd34a', '#ffffff'], 2.4)) },
+{ ...C_.rog, spec: 'Subtlety', role: 'Damage', emblem: 'hood', corner: 'smoke', feel: 'Never seen: a hood with two eyes in the dark, wrapped in curling smoke.',
+...LOOK('#6e6a80', '#b8b4cc', '#26242f', '#7fe0d0', '#1d5a52', '#FFF468', ['#0f0f14', '#09090d'], '#7fe0d0', '#1d5a52', parts('wisp', ['#4a4860', '#7fe0d0', '#6e6a80'], 5.0)) }] },
+Priest: { cls: '#FFFFFF', who: 'Human Priest: Lv 3 in Northshire for the class look, Lv 14 in Loch Modan for the specs', specs: [
+{ ...C_.priLow, spec: 'Priest', emblem: 'sigil', corner: 'class', feel: 'An acolyte’s sigil: a ringed star of light, in pale silver and white.',
+...LOOK('#d8d8dc', '#ffffff', '#6a6a72', '#ffffff', '#6e6e80', '#FFFFFF', ['#15151a', '#0e0e12'], '#ffffff', '#ffffff', parts('mote', ['#ffffff', '#e8e8ff', '#fff8e0'], 5.2)) },
+{ ...C_.pri, spec: 'Discipline', role: 'Healer', emblem: 'ward', corner: 'bubble', feel: 'Will made armor: a glowing ward marked with a rune, rings of light on the corners.',
+...LOOK('#e8dfc8', '#ffffff', '#7a705a', '#bfe6ff', '#3a6a9a', '#FFFFFF', ['#12151a', '#0c0f13'], '#bfe6ff', '#e8dfc8', parts('glint', ['#ffffff', '#bfe6ff', '#e8dfc8'], 2.8)) },
+{ ...C_.pri, spec: 'Holy', role: 'Healer', emblem: 'nova', corner: 'cathedral', feel: 'Pure Light: a radiant star bursting from a halo, under gothic arches.',
+...LOOK('#e9e2d0', '#ffffff', '#80785f', '#fff6c8', '#b89a3a', '#FFFFFF', ['#1a1812', '#12110c'], '#fff6c8', '#ffffff', parts('mote', ['#ffffff', '#fff6c8', '#ffe9a0'], 3.6)) },
+{ ...C_.pri, spec: 'Shadow', role: 'Damage', emblem: 'voideye', corner: 'void', feel: 'The whispering dark: a watching eye in a sphere of shadow, tentacles curling along the frame.',
+...LOOK('#7c6f99', '#c7b8ea', '#2a2240', '#d070ff', '#4a0f66', '#FFFFFF', ['#130c19', '#0c0811'], '#d070ff', '#4a0f66', parts('wisp', ['#d070ff', '#7c3aa8', '#e8b0ff'], 4.6)) }] },
+Shaman: { cls: '#0070DD', who: 'Tauren Shaman: Lv 8 in Mulgore for the class look, Lv 18 in the Barrens for the specs', specs: [
+{ ...C_.shaLow, spec: 'Shaman', emblem: 'totem', corner: 'class', feel: 'Voice of the elements: a carved totem with spread wings, in wood, bronze and the class blue.',
+...LOOK('#b08a5e', '#ecd2a6', '#4c3618', '#5aa8ff', '#0a3f86', '#0070DD', ['#12131a', '#0c0d12'], '#0070DD', '#b08a5e', parts('mote', ['#5aa8ff', '#a8d0ff', '#ecd2a6'], 5.4)) },
+{ ...C_.sha, spec: 'Elemental', role: 'Damage', emblem: 'storm', corner: 'stormCorner', feel: 'The storm’s fury: a thundercloud split by lightning, with bolts crackling along the edges.',
+...LOOK('#b7c0cc', '#ffffff', '#46505c', '#8fd0ff', '#1b4a8a', '#0070DD', ['#0f131c', '#0a0d13'], '#8fd0ff', '#0070DD', parts('spark', ['#ffffff', '#8fd0ff', '#5aa8ff'], 2.0)) },
+{ ...C_.sha, spec: 'Enhancement', role: 'Damage', emblem: 'windaxe', corner: 'totemCorner', feel: 'Spirit-forged steel: an axe wreathed in wind and lightning, on carved totem blocks.',
+...LOOK('#c08a4a', '#f6d49a', '#5a3812', '#7af0ff', '#0f6a7a', '#0070DD', ['#13140f', '#0d0e0a'], '#7af0ff', '#c08a4a', parts('spark', ['#7af0ff', '#d0faff', '#ffffff'], 2.4)) },
+{ ...C_.sha, spec: 'Restoration', role: 'Healer', emblem: 'drop', corner: 'wave', feel: 'The healing tide: a water drop over a rolling wave, with surf curling on the corners.',
+...LOOK('#a8c6c8', '#eaffff', '#3e5a5c', '#6af0d0', '#0e6a5a', '#0070DD', ['#0d1516', '#091011'], '#6af0d0', '#0070DD', parts('mote', ['#6af0d0', '#c8fff0', '#ffffff'], 4.2)) }] },
+Mage: { cls: '#3FC7EB', who: 'Gnome Mage: Lv 4 in Coldridge Valley for the class look, Lv 20 in Loch Modan for the specs', specs: [
+{ ...C_.magLow, spec: 'Mage', emblem: 'orbstaff', corner: 'class', feel: 'An apprentice’s staff: a floating orb held in silver claws, with sparks of the class blue.',
+...LOOK('#b8c6d8', '#f2f8ff', '#4a5668', '#8fe3f7', '#1e6f8a', '#3FC7EB', ['#0f141a', '#0a0e12'], '#3FC7EB', '#3FC7EB', parts('glint', ['#ffffff', '#8fe3f7', '#3FC7EB'], 3.2)) },
+{ ...C_.mag, spec: 'Arcane', role: 'Damage', emblem: 'runecircle', corner: 'runeCorner', feel: 'Pure arcane: a rune circle around a bright star, with sigils and arcs on the corners.',
+...LOOK('#c9c0dc', '#fbf6ff', '#4e4466', '#e07ae8', '#6a1f7a', '#3FC7EB', ['#150f19', '#0e0a11'], '#e07ae8', '#3FC7EB', parts('rune', ['#e07ae8', '#f6c0ff', '#8fe3f7'], 4.0)) },
+{ ...C_.mag, spec: 'Fire', role: 'Damage', emblem: 'fireball', corner: 'ember', feel: 'Living flame: a blazing fireball trailing fire, with curling flames on the corners.',
+...LOOK('#c88a4a', '#ffdca0', '#5a2c0e', '#ffa62a', '#b3320a', '#3FC7EB', ['#1d110a', '#130b07'], '#ffa62a', '#b3320a', parts('rise', ['#ffa62a', '#ffd27a', '#ff6a1a'], 3.0)) },
+{ ...C_.mag, spec: 'Frost', role: 'Damage', emblem: 'icicle', corner: 'ice', feel: 'Winter’s grip: a cluster of ice crystals, with sharp shards growing from the corners.',
+...LOOK('#cbd8e6', '#ffffff', '#4c5a6a', '#97e0ff', '#2a7fb0', '#3FC7EB', ['#0f1822', '#0b1219'], '#97e0ff', '#3FC7EB', parts('fall', ['#ffffff', '#cdeeff', '#97e0ff'], 4.2)) }] },
+Druid: { cls: '#FF7C0A', who: 'Tauren Druid: Lv 4 in Camp Narache for the class look, Lv 14 at the Crossroads for the specs', specs: [
+{ ...C_.druLow, spec: 'Druid', emblem: 'oakleaf', corner: 'class', feel: 'A child of the wild: an oak leaf and acorn, in weathered bronze and the class orange.',
+...LOOK('#b7a07a', '#f2e2c0', '#54422a', '#ffa04a', '#7a3a06', '#FF7C0A', ['#17130d', '#100d09'], '#FF7C0A', '#b7a07a', parts('leaf', ['#ffa04a', '#d8b060', '#9fb07a'], 5.4)) },
+{ ...C_.dru, spec: 'Balance', role: 'Damage', emblem: 'moonstar', corner: 'moon', feel: 'Sun and moon: a crescent moon cradling a star, with moons and stars on the corners.',
+...LOOK('#c3c8e0', '#ffffff', '#4a4e6a', '#9fb8ff', '#2c3a8a', '#FF7C0A', ['#0f111c', '#0a0b13'], '#9fb8ff', '#FF7C0A', parts('glint', ['#ffffff', '#9fb8ff', '#ffe6a0'], 2.8)) },
+{ ...C_.dru, spec: 'Feral Combat', role: 'Damage', chip: 'Damage · Tank', emblem: 'clawmarks', corner: 'claw', feel: 'Tooth and claw: three raking claw marks across a cat’s eye, with slashes on the corners.',
+...LOOK('#a88a64', '#ecd2a8', '#4a3418', '#ffcf4a', '#7a5208', '#FF7C0A', ['#17120b', '#100c07'], '#ffcf4a', '#FF7C0A', parts('spark', ['#ffcf4a', '#ff9a3a', '#ffe8a0'], 2.6)) },
+{ ...C_.dru, spec: 'Restoration', role: 'Healer', emblem: 'sprout', corner: 'leaf', feel: 'The living grove: a tree of life in bloom, with leafy vines along the frame.',
+...LOOK('#9fb07a', '#e6f2c4', '#3e4a28', '#8ff07a', '#2a6a18', '#FF7C0A', ['#10150d', '#0b0f09'], '#8ff07a', '#FF7C0A', parts('leaf', ['#8ff07a', '#c8f5a0', '#ffffff'], 4.6)) }] }
+};
+
+const classes = [
+{ name: 'Warlock', cls: '#8788EE', who: 'Orc Warlock: Lv 7 in Durotar for the class look, Lv 23 in Ashenvale for the specs', hasNote: true, specs: [
+{ ...lockLow, spec: 'Warlock', emblem: 'shard', corner: 'class', feel: 'A pact-bound initiate: a soul shard on chains, in pewter and the class violet.',
+metal: '#a8a3b8', metalHi: '#ece8f8', metalLo: '#4a4658', metalDim: 'rgba(168,163,184,0.45)', glow: '#a9aaf7', glowDeep: '#3c3d8c', glowSoft: 'rgba(135,136,238,0.25)', gem: '#8788EE',
+panel: 'linear-gradient(180deg, #13121c, #0d0c13)', card: 'linear-gradient(160deg, rgba(135,136,238,0.15), rgba(135,136,238,0.04))', parts: parts('wisp', ['#a9aaf7', '#8788EE', '#d6d7ff'], 5.6) },
+{ ...lock, spec: 'Affliction', role: 'Damage', emblem: 'skull', corner: 'affliction', feel: 'The slow death: a thorn-crowned skull weeping rot, with barbed vines on the frame.',
+metal: '#9fa77a', metalHi: '#e4ebbf', metalLo: '#454a2c', metalDim: 'rgba(159,167,122,0.45)', glow: '#a6e35f', glowDeep: '#3f6a1c', glowSoft: 'rgba(166,227,95,0.22)', gem: '#8788EE',
+panel: 'linear-gradient(180deg, #131810, #0d110b)', card: 'linear-gradient(160deg, rgba(166,227,95,0.13), rgba(135,136,238,0.07))', parts: parts('wisp', ['#a6e35f', '#cdf59a', '#8788EE'], 4.6) },
+{ ...lock, spec: 'Demonology', role: 'Damage', emblem: 'demon', corner: 'demonology', feel: 'Master of the bound: a chained demon with fel eyes, horns sweeping along the corners.',
+metal: '#a493c4', metalHi: '#e6dcff', metalLo: '#3a2c54', metalDim: 'rgba(164,147,196,0.45)', glow: '#c27bff', glowDeep: '#4b1d7c', glowSoft: 'rgba(194,123,255,0.25)', gem: '#7cff8a',
+panel: 'linear-gradient(180deg, #17101f, #0f0b16)', card: 'linear-gradient(160deg, rgba(194,123,255,0.16), rgba(124,255,138,0.04))', parts: parts('rune', ['#c27bff', '#e0b0ff', '#7cff8a'], 4.0) },
+{ ...lock, spec: 'Destruction', role: 'Damage', emblem: 'infernal', corner: 'destruction', feel: 'Hellfire made solid: an infernal falling in flames, on jagged, scorched brass.',
+metal: '#c09a5b', metalHi: '#f6e0a6', metalLo: '#55391a', metalDim: 'rgba(192,154,91,0.45)', glow: '#ff7a36', glowDeep: '#9c2f16', glowSoft: 'rgba(255,106,42,0.28)', gem: '#8788EE',
+panel: 'linear-gradient(180deg, #1d1013, #120b0e)', card: 'linear-gradient(160deg, rgba(255,90,31,0.16), rgba(135,136,238,0.07))', parts: parts('rise', ['#ff7a36', '#ffb15c', '#ff5a1f'], 3.4) }
+] },
+{ name: 'Paladin', cls: '#F48CBA', who: 'Human Paladin (Alliance) and Undead Paladin (Horde): Lv 8 in Elwynn for the class look, Lv 26-27 for the specs', hasNote: false, specs: [
+{ ...pallyLow, spec: 'Paladin', emblem: 'hammer', corner: 'class', feel: 'A squire of the Light: the warhammer under a sunburst, in pale silver-gold and the class pink.',
+metal: '#d9cfbd', metalHi: '#fffaf0', metalLo: '#75695a', metalDim: 'rgba(217,207,189,0.45)', glow: '#f7b0cf', glowDeep: '#8c3d63', glowSoft: 'rgba(244,140,186,0.24)', gem: '#F48CBA',
+panel: 'linear-gradient(180deg, #1b1318, #130d11)', card: 'linear-gradient(160deg, rgba(244,140,186,0.15), rgba(244,140,186,0.04))', parts: parts('mote', ['#f7b0cf', '#ffe6f1', '#F48CBA'], 5.0) },
+{ ...pally, spec: 'Holy', role: 'Healer', emblem: 'libram', corner: 'holy', feel: 'The Light’s healer: a winged libram under a halo, in gold arches.',
+metal: '#e5c36c', metalHi: '#fff4cc', metalLo: '#74561a', metalDim: 'rgba(229,195,108,0.5)', glow: '#ffe6a0', glowDeep: '#b8892a', glowSoft: 'rgba(255,227,154,0.24)', gem: '#F48CBA',
+panel: 'linear-gradient(180deg, #1d1910, #14110b)', card: 'linear-gradient(160deg, rgba(255,226,140,0.16), rgba(244,140,186,0.06))', parts: parts('mote', ['#fff3c4', '#ffe6a0', '#ffffff'], 3.8) },
+{ ...pally, spec: 'Protection', role: 'Tank', emblem: 'shieldA', corner: 'protection', feel: 'Alliance: the unbroken wall. A silver tower shield on a cobalt field, with riveted plate corners.',
+metal: '#cfd5de', metalHi: '#ffffff', metalLo: '#566070', metalDim: 'rgba(207,213,222,0.45)', glow: '#8cbcff', glowDeep: '#27508f', glowSoft: 'rgba(140,188,255,0.24)', gem: '#F48CBA',
+panel: 'linear-gradient(180deg, #111722, #0c1018)', card: 'linear-gradient(160deg, rgba(140,188,255,0.15), rgba(244,140,186,0.05))', parts: parts('glint', ['#ffffff', '#cfe0ff', '#8cbcff'], 2.4) },
+{ ...pallyH, spec: 'Protection', role: 'Tank', emblem: 'shieldH', corner: 'protectionH', feel: 'Horde: the same wall in red. Bronze-iron, a crimson field crossed by a black-iron chevron, a spiked boss, and spikes on the shield and corners.',
+metal: '#ad978a', metalHi: '#efdccf', metalLo: '#3e2e28', metalDim: 'rgba(173,151,138,0.45)', glow: '#ff5444', glowDeep: '#7d1414', glowSoft: 'rgba(255,84,68,0.25)', gem: '#ffc04a',
+panel: 'linear-gradient(180deg, #1e1010, #140b0b)', card: 'linear-gradient(160deg, rgba(255,84,68,0.16), rgba(125,20,20,0.08))', parts: parts('glint', ['#ffd8cc', '#ff5444', '#ffc04a'], 2.4) },
+{ ...pally, spec: 'Retribution', role: 'Damage', emblem: 'sword', corner: 'retribution', feel: 'The Light’s wrath: a winged sword wreathed in holy fire, with blades along the edges.',
+metal: '#d9b25a', metalHi: '#fff0b8', metalLo: '#6a4612', metalDim: 'rgba(217,178,90,0.5)', glow: '#ffb347', glowDeep: '#a8241c', glowSoft: 'rgba(255,150,60,0.26)', gem: '#F48CBA',
+panel: 'linear-gradient(180deg, #1e120d, #150c09)', card: 'linear-gradient(160deg, rgba(255,150,60,0.16), rgba(168,36,28,0.08))', parts: parts('rise', ['#ffb347', '#ffd27a', '#ff6a3a'], 2.8) }
+] }
+];
+const WL = classes[0], PA = classes[1];
+PA.specs[2].chip = 'Tank · Alliance';
+PA.specs[3].chip = 'Tank · Horde';
+WL.hasNote = true;
+const ORDER = ['Warrior', 'Paladin', 'Hunter', 'Rogue', 'Priest', 'Shaman', 'Mage', 'Warlock', 'Druid'];
+const ALL = ORDER.map(n => n === 'Warlock' ? WL : n === 'Paladin' ? PA : { name: n, hasNote: false, ...NEW_CLASSES[n] });
+for (const c of ALL) c.specs = c.specs.map(t => dress(t, c.name));
+return { classes: ALL };
+}
+}
+</script>
+</body>
+</html>
