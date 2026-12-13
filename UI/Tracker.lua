@@ -196,6 +196,15 @@ local function Pulse(region, low, period)
   return g
 end
 
+-- Let the screen clamp take in the top ornament. Only touch it when it changes: setting it on
+-- every refresh re-clamps the frame and cancels a drag in progress.
+local clampTop = 0
+local function ClampTop(px)
+  if px == clampTop then return end
+  clampTop = px
+  frame:SetClampRectInsets(0, 0, px, 0)
+end
+
 local function BuildOrnate()
   orn = { corners = {}, parts = {} }
   for i, c in ipairs(CORNERS) do
@@ -356,7 +365,7 @@ local function HideOrnate(all)
     orn.halo:Hide(); orn.haloPulse:Stop()
     StopParticles()
     orn.pulse:SetShown(false); orn.pulse:Stop()
-    frame:SetClampRectInsets(0, 0, 0, 0)
+    ClampTop(0)
   end
 end
 
@@ -379,11 +388,11 @@ local function PaintOrnate(look, compact)
     orn.halo:Hide(); orn.haloPulse:Stop()
     StopParticles()
     orn.pulse:SetShown(false); orn.pulse:Stop()
-    frame:SetClampRectInsets(0, 0, 0, 0)
+    ClampTop(0)
     return
   end
   -- Keep the top ornament on screen when the tracker is dragged to the top edge.
-  frame:SetClampRectInsets(0, 0, 24, 0)
+  ClampTop(24)
   orn.plate:SetTexture(look.plate); orn.plate:Show()
   orn.halo:SetVertexColor(c.glow[1], c.glow[2], c.glow[3], 1); orn.halo:Show()
   if motion == "off" then orn.haloPulse:Stop(); orn.halo:SetAlpha(0.6)
