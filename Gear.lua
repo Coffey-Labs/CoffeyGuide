@@ -81,7 +81,7 @@ end
 
 local function ItemInstant(link)
   if C_Item and C_Item.GetItemInfoInstant then return C_Item.GetItemInfoInstant(link) end
-  return GetItemInfoInstant(link)
+  return GetItemInfoInstant and GetItemInfoInstant(link)
 end
 
 -- Can the player use this item type at all (and is it their best armor type)?
@@ -151,7 +151,7 @@ end
 function G.Upgrade(link)
   local usable, mult = G.Usable(link)
   if not usable then return nil end
-  local reqLevel = select(5, GetItemInfo(link))
+  local reqLevel = select(5, ns.ItemInfo(link))
   if reqLevel and reqLevel > (ns.player.level or 1) + 0 and reqLevel > 0 then
     -- Not usable yet; still compare so the player knows what's coming.
   end
@@ -227,7 +227,7 @@ local function CreatePopup()
   popup.equip = UI.Button(popup, "Equip", 60, function()
     if InCombatLockdown() then ns.Print("Can't equip in combat."); return end
     if popup.bag and C_Container and C_Container.UseContainerItem then C_Container.UseContainerItem(popup.bag, popup.slot)
-    elseif popup.bag and UseContainerItem then UseContainerItem(popup.bag, popup.slot) end
+    elseif popup.bag then ns.UseBagItem(popup.bag, popup.slot) end
     popup:Hide()
   end, "primary")
   popup.equip:SetPoint("BOTTOMRIGHT", -70, 6)
@@ -258,7 +258,7 @@ function G.ScanBags()
     for slot = 1, NumSlots(bag) do
       local link = ContainerLink(bag, slot)
       if link and not announced[link] then
-        local reqLevel = select(5, GetItemInfo(link))
+        local reqLevel = select(5, ns.ItemInfo(link))
         if not reqLevel or reqLevel <= (ns.player.level or 1) then
           local pct = G.Upgrade(link)
           if pct and pct >= 3 and (not bestPct or pct > bestPct) then best, bestPct, bestBag, bestSlot = link, pct, bag, slot end
@@ -270,7 +270,7 @@ function G.ScanBags()
     announced[best] = true
     if not popup then CreatePopup() end
     popup.link, popup.bag, popup.slot = best, bestBag, bestSlot
-    popup.icon:SetTexture(select(10, GetItemInfo(best)) or "Interface\\Icons\\INV_Misc_QuestionMark")
+    popup.icon:SetTexture(select(10, ns.ItemInfo(best)) or "Interface\\Icons\\INV_Misc_QuestionMark")
     popup.title:SetText("Upgrade: " .. best)
     local _, spec = G.Weights()
     popup.sub:SetText((ns.C("good") .. "+%d%%|r for %s"):format(bestPct, spec))
@@ -291,7 +291,7 @@ function G.RecommendReward()
     if link then
       local pct = G.Upgrade(link)
       if pct and pct > 0 and (not bestUpPct or pct > bestUpPct) then bestUp, bestUpPct = i, pct end
-      local sell = select(11, GetItemInfo(link)) or 0
+      local sell = select(11, ns.ItemInfo(link)) or 0
       if not bestSellVal or sell > bestSellVal then bestSell, bestSellVal = i, sell end
     end
   end
