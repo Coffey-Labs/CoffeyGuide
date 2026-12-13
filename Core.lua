@@ -18,7 +18,7 @@ local DEFAULTS = {
   itemButton = true, groupTags = true, logWarn = true, showPace = true, dungeonPrep = true,
   partySync = true, flightTimes = true,
   -- 3.7.0: the guide's own arrow (no TomTom), quest list, quest pins and mob tooltips (no Questie).
-  arrowDock = true, questList = true, questListDock = true, questPins = true, mobTooltips = true,
+  arrowDock = true, questList = true, questListDocked = false, questPins = true, mobTooltips = true,
   hideQuestWatch = true,
 }
 

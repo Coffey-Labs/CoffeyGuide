@@ -1,9 +1,10 @@
--- Coffey's Leveling Guide quest list: the quests in your log under the tracker, grouped by zone
--- like the game's own list, with live objective counts. A quest that's ready says where it goes
--- and which way. Click a quest for the arrow (its turn-in when ready, else where its objectives
--- are), shift-click to link it, right-click for more. It docks under the tracker (and hides,
--- fades and scales with it) or floats where you drag it. While it shows, the game's own quest
--- watch list can be hidden so there's one list on screen.
+-- Coffey's Leveling Guide quest list: the quests in your log, grouped by zone like the game's
+-- own list, with live objective counts. A quest that's ready says where it goes and which way.
+-- Click a quest for the arrow (its turn-in when ready, else where its objectives are),
+-- shift-click to link it, right-click for more. By default it's its own window with no
+-- background, on the right of the screen where the game's list sits; drag it anywhere while the
+-- UI is unlocked. It can also dock under the tracker (and hide, fade and scale with it). While
+-- it shows, the game's own quest list can be hidden so there's one list on screen.
 local ADDON, ns = ...
 local UI = ns.UI
 
@@ -11,7 +12,9 @@ local L = {}
 ns.QuestList = L
 
 local PAD, LINE_GAP = 10, 1
-local MAX_H = 380          -- taller lists scroll with the mouse wheel
+local MAX_H = 380          -- taller lists scroll with the mouse wheel (docked)
+local MAX_H_FLOAT = 520    -- on its own
+local WIDTH_FLOAT = 280
 local frame, menu
 local lines = {}           -- what's drawn: { kind, text, id, zone, ... }
 local offset = 0           -- first line shown (scrolling)
@@ -182,12 +185,25 @@ local function Tracker() return _G.CoffeyGuideTracker end
 -- scales with it. Floating: shown on its own, where you dragged it.
 local function Docked()
   local t = Tracker()
-  return ns.db.questListDock ~= false and t or nil
+  return ns.db.questListDocked and t or nil
+end
+
+-- No background on its own (like the game's list); a faint one while the mouse is over it, so
+-- you can see what you're about to drag. Docked, it wears the tracker's panel.
+local function Skin()
+  if not (frame and frame.skin) then return end
+  if Docked() then frame.skin:SetAlpha(1); frame.skin:Show()
+  elseif frame:IsMouseOver() then frame.skin:SetAlpha(0.55); frame.skin:Show()
+  else frame.skin:Hide() end
+end
+local function HoverCheck()
+  Skin()
+  if C_Timer and C_Timer.After then C_Timer.After(0.15, Skin) end
 end
 
 local function Undock()
   local s, x, top = frame:GetEffectiveScale(), frame:GetLeft(), frame:GetTop()
-  ns.db.questListDock = false
+  ns.db.questListDocked = false
   frame:SetParent(UIParent)
   frame:SetScale(ns.db.scale or 1)
   local u = frame:GetEffectiveScale()
@@ -209,23 +225,54 @@ function L.Place()
     frame:SetParent(UIParent)
     frame:SetScale(ns.db.scale or 1)
     frame:SetClampedToScreen(true)
-    frame:SetWidth((t and t:GetWidth()) or 340)
+    frame:SetWidth(WIDTH_FLOAT)
     local p = ns.db.questListPos
     if p then frame:SetPoint(p[1], UIParent, p[2], p[3], p[4])
-    else frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -40, -420) end
+    else
+      -- Where the game's own list sits (it may be hidden by now, but it keeps its place), else
+      -- the right side of the screen under the minimap.
+      local g = _G.ObjectiveTrackerFrame or _G.QuestWatchFrame or _G.WatchFrame
+      local gr, gt = g and g.GetRight and g:GetRight(), g and g.GetTop and g:GetTop()
+      local us, gs = UIParent:GetEffectiveScale(), g and g.GetEffectiveScale and g:GetEffectiveScale()
+      local sw, sh = UIParent:GetWidth(), UIParent:GetHeight()
+      local fs = frame:GetEffectiveScale()
+      if type(gr) == "number" and type(gt) == "number" and gs and fs and sw and sh
+        and gr * gs / us > sw * 0.6 and gt * gs / us < sh * 0.95 and gt * gs / us > sh * 0.3 then
+        frame:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", gr * gs / fs, gt * gs / fs)
+      else
+        frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -80, -240)
+      end
+    end
   end
   frame:SetFrameStrata("MEDIUM")
+  Skin()
+end
+
+-- Drag it by any part while unlocked (it pops out of the tracker if docked).
+local lastDrag = 0
+local function DragStart()
+  if ns.db.lock then ns.LockedHint(); return end
+  if Docked() then Undock() end
+  frame:StartMoving()
+end
+local function DragStop()
+  frame:StopMovingOrSizing()
+  lastDrag = GetTime()
+  local p, _, rp, x, y = frame:GetPoint(); ns.db.questListPos = { p, rp, x, y }
 end
 
 local function NewRow()
   local r = CreateFrame("Button", nil, frame.body)
   r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  r:RegisterForDrag("LeftButton")
+  r:SetScript("OnDragStart", DragStart)
+  r:SetScript("OnDragStop", DragStop)
   UI.Hover(r, 0.06)
   r.text = UI.Text(r, "GameFontHighlightSmall")
   r.text:SetPoint("TOPLEFT", 0, 0)
   r:SetScript("OnClick", function(self, button)
     local ln = self.line
-    if not ln then return end
+    if not ln or GetTime() - lastDrag < 0.2 then return end -- the end of a drag isn't a click
     if ln.kind == "zone" then
       ns.char.qlCollapsed = ns.char.qlCollapsed or {}
       ns.char.qlCollapsed[ln.zone] = not ns.char.qlCollapsed[ln.zone] or nil
@@ -238,6 +285,7 @@ local function NewRow()
     end
   end)
   r:SetScript("OnEnter", function(self)
+    HoverCheck()
     local ln = self.line
     if not (ln and ln.id) then return end
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
@@ -259,31 +307,38 @@ local function NewRow()
     GameTooltip:AddLine("Click: arrow. Shift-click: link. Right-click: more.", 0.5, 0.5, 0.5)
     GameTooltip:Show()
   end)
-  r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  r:SetScript("OnLeave", function() GameTooltip:Hide(); HoverCheck() end)
   return r
 end
 
 local function Create()
   if frame then return end
-  frame = UI.Panel("CoffeyGuideQuestList", UIParent, 340, 60)
+  frame = CreateFrame("Frame", "CoffeyGuideQuestList", UIParent)
+  frame:SetSize(WIDTH_FLOAT, 60)
   frame:SetClampedToScreen(true)
   frame:SetMovable(true); frame:EnableMouse(true)
+  frame:RegisterForDrag("LeftButton")
+  frame:SetScript("OnDragStart", DragStart)
+  frame:SetScript("OnDragStop", DragStop)
+  frame:SetScript("OnEnter", HoverCheck)
+  frame:SetScript("OnLeave", HoverCheck)
+  frame.skin = UI.Panel(nil, frame, 1, 1)
+  frame.skin:SetAllPoints()
+  frame.skin:SetFrameLevel(frame:GetFrameLevel())
+  frame.skin:EnableMouse(false)
   frame.head = CreateFrame("Button", nil, frame)
+  frame.head:SetFrameLevel(frame:GetFrameLevel() + 2)
   frame.head:SetPoint("TOPLEFT", 0, 0); frame.head:SetPoint("TOPRIGHT", 0, 0); frame.head:SetHeight(24)
   frame.head:RegisterForDrag("LeftButton")
   frame.head:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-  frame.head:SetScript("OnDragStart", function()
-    if ns.db.lock then ns.LockedHint(); return end
-    if Docked() then Undock() end
-    frame:StartMoving()
-  end)
-  frame.head:SetScript("OnDragStop", function()
-    frame:StopMovingOrSizing()
-    local p, _, rp, x, y = frame:GetPoint(); ns.db.questListPos = { p, rp, x, y }
-  end)
+  frame.head:SetScript("OnDragStart", DragStart)
+  frame.head:SetScript("OnDragStop", DragStop)
+  frame.head:HookScript("OnEnter", HoverCheck)
+  frame.head:HookScript("OnLeave", HoverCheck)
   frame.head:SetScript("OnClick", function(_, button)
+    if GetTime() - lastDrag < 0.2 then return end
     if button == "RightButton" then
-      ns.db.questListDock = ns.db.questListDock == false
+      ns.db.questListDocked = not ns.db.questListDocked
       L.Place(); L.Refresh()
     else
       ns.char.qlFolded = not ns.char.qlFolded or nil
@@ -291,18 +346,19 @@ local function Create()
     end
   end)
   UI.Tooltip(frame.head, "Quests", function()
-    return { "Click: fold or unfold the list.", "Right-click: " .. (Docked() and "let it float" or "dock it under the tracker") .. ".",
-      "Drag: move it." }
+    return { "Click: fold or unfold the list.", "Right-click: " .. (Docked() and "its own window again" or "dock it under the tracker") .. ".",
+      ns.db.lock and "Locked in place: unlock from the tracker's menu to move it." or "Drag it by any part to move it." }
   end)
   frame.title = UI.Text(frame.head, "GameFontNormalSmall")
   frame.title:SetPoint("LEFT", PAD, -1)
   frame.count = UI.Text(frame.head, "GameFontHighlightSmall")
   frame.count:SetPoint("RIGHT", -PAD, -1); frame.count:SetJustifyH("RIGHT")
   frame.body = CreateFrame("Frame", nil, frame)
+  frame.body:SetFrameLevel(frame:GetFrameLevel() + 2)
   frame.body:SetPoint("TOPLEFT", PAD, -26); frame.body:SetPoint("TOPRIGHT", -PAD, -26)
   frame.body:SetHeight(10)
   frame.rows = {}
-  frame.more = UI.Text(frame, "GameFontDisableSmall")
+  frame.more = UI.Text(frame.body, "GameFontDisableSmall")
   frame:EnableMouseWheel(true)
   frame:SetScript("OnMouseWheel", function(_, delta)
     if ns.char.qlFolded then return end
@@ -368,6 +424,7 @@ function L.Refresh()
   lines = L.Lines()
   if offset > #lines - 1 then offset = math.max(0, #lines - 1) end
   local y, shown, i = 0, 0, offset + 1
+  local maxH = Docked() and MAX_H or MAX_H_FLOAT
   while lines[i] do
     local ln = lines[i]
     shown = shown + 1
@@ -378,7 +435,7 @@ function L.Refresh()
     r.text:SetText(ln.kind == "zone" and ("|cff8a8a8a" .. ln.text .. "|r") or ln.text)
     local h = math.max(13, r.text:GetStringHeight() or 13)
     if ln.kind == "zone" and shown > 1 then y = y + 4 end
-    if y + h > MAX_H then shown = shown - 1; break end
+    if y + h > maxH then shown = shown - 1; break end
     r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:SetSize(width, h)
     r:Show()
     y = y + h + LINE_GAP
@@ -417,6 +474,7 @@ regen:RegisterEvent("PLAYER_REGEN_ENABLED")
 regen:SetScript("OnEvent", function() if ns.db then L.UpdateGameWatch() end end)
 
 ns.On("Login", function() Create(); L.Place() end)
+ns.On("ResetPosition", function() ns.db.questListPos = nil; L.Place() end)
 ns.On("Refresh", function() HookTracker(); L.Refresh() end)
 ns.On("SettingsChanged", function()
   -- After the tracker has applied its new size and scale.

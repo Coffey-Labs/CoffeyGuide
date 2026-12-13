@@ -23,9 +23,10 @@ uses that name and the `/fg` command.
 - **Direction arrow** in your tracker theme's colors: it shines when you face the target,
   shows the distance and time to get there, and says when you've arrived. It docks beside
   the tracker or floats (right-click it). `/way x y [note]` points it anywhere.
-- **Quest list** under the tracker: the quests in your log by zone with live counts; ready
-  ones say where they go and which way. Click for the arrow, shift-click to link,
-  right-click to share or abandon.
+- **Quest list** in its own see-through window on the right, where the game's list sits (or
+  docked under the tracker): the quests in your log by zone with live counts; ready ones say
+  where they go and which way. Click for the arrow, shift-click to link, right-click to share
+  or abandon. Drag it anywhere while the UI is unlocked.
 - **Quest pins** on the world map and minimap: ! where the stop you're on picks up quests,
   ? where quests in your log are handed in (gold when ready), and a ring over each
   objective you still need. Mob tooltips name the quest objective a mob counts for.

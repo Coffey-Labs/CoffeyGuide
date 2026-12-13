@@ -1106,6 +1106,18 @@ if qRows.id then
     ns.db.questList = true; ns.QuestList.Refresh()
     _G.ObjectiveTrackerFrame = nil
   end
+  -- Its own window by default, on the right; docks under the tracker from the header's right-click.
+  assert(ql:GetParent() == UIParent and not ns.db.questListDocked, "the quest list is its own window")
+  assert(not ql.skin._shown, "no background on its own")
+  ql.head._scripts.OnClick(ql.head, "RightButton")
+  assert(ql:GetParent() == trackerF and ql.skin._shown, "right-click the header: docked, with the panel")
+  ql.head._scripts.OnClick(ql.head, "RightButton")
+  assert(ql:GetParent() == UIParent and not ql.skin._shown, "and back to its own window")
+  -- Dragging: only when unlocked, and the drop isn't taken as a click.
+  ns.db.lock = true; ql._scripts.OnDragStart(ql); ns.db.lock = false
+  ql._scripts.OnDragStart(ql); ql._scripts.OnDragStop(ql)
+  assert(ns.db.questListPos, "dragged: its place is saved")
+  ns.Fire("ResetPosition"); assert(ns.db.questListPos == nil, "reset positions: back to the default spot"); print("quest list window: own, docked, drag, reset")
   -- Fold, toggle off, and the setting brings the game's list back.
   ns.char.qlFolded = true; ns.QuestList.Refresh(); ns.char.qlFolded = nil
   ns.Fire("ToggleQuestList"); assert(not ql._shown, "toggled off"); ns.Fire("ToggleQuestList")

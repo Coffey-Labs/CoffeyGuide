@@ -635,8 +635,10 @@ local SECTIONS = {
       "Times are learned from your own flights and shared by your characters; routes you haven't flown are estimated (~)." },
   } },
   { "Quests", {
-    { "questList", "Quest list under the tracker",
-      "The quests in your log by zone, with live counts. Ready ones say where they go and which way. Click a quest for the arrow, shift-click to link it, right-click for more. Right-click its header to dock or float it." },
+    { "questList", "Quest list",
+      "The quests in your log by zone, with live counts. Ready ones say where they go and which way. Click a quest for the arrow, shift-click to link it, right-click for more. Drag it anywhere while unlocked." },
+    { "questListDocked", "Dock the quest list under the tracker",
+      "Off: its own window with no background, on the right of the screen where the game's list sits." },
     { "hideQuestWatch", "Hide the game's quest watch list while the quest list shows" },
     { "questPins", "Quest pins on the world map and minimap",
       "! where this stop picks up quests, ? where quests in your log are handed in (gold when ready), and a ring over each objective you still need." },
