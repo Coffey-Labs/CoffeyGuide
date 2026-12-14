@@ -1195,6 +1195,15 @@ if qRows.id then
   local d, sh, mi = spawnPins()
   assert(d == 4 and sh == 2, ("4 spawns as dots (no unknown spot), 2 shaded groups: %d dots, %d shades"):format(d, sh))
   assert(mi == 4, "the nearest dots on the minimap")
+  -- The minimap carries only what's on the player's map (ready turn-ins excepted), and no area
+  -- ring for a quest whose dots are there: HereBeDragons moves every minimap pin each frame.
+  for _, p in ipairs(PIN_LOG.mini) do
+    local inf = rawget(p.icon, "info")
+    if type(inf) == "table" and inf.kind then
+      assert(p.map == qmap or (inf.kind == "turnin" and inf.ready), "minimap quest pin off the player's map: " .. tostring(inf.key))
+      assert(not (inf.kind == "area" and inf.id == id), "the area ring goes when the quest's dots are there")
+    end
+  end
   ns.QuestMap.SizeShades()
   assert(ns.Spawns.Status() == "ok", "enabled: ok")
   local nl = ns.QuestMap.NpcLines("Creature-0-3110-0-12-7001-0000ABCD")

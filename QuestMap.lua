@@ -8,6 +8,8 @@ local ADDON, ns = ...
 
 local Pins = LibStub and LibStub("HereBeDragons-Pins-2.0", true)
 local Q = {}
+local HBD = LibStub and LibStub("HereBeDragons-2.0", true)
+local spawnKey -- set while spawn dots are shown (the spawn section below)
 ns.QuestMap = Q
 
 local OWNER = {}  -- the HereBeDragons pin owner for quest pins (waypoint pins have their own)
@@ -149,13 +151,18 @@ function Q.Update(force)
   if Q.UpdateSpawns then Q.UpdateSpawns(force) end
   if not ns.db.questPins then if lastKey then Q.Clear() end; return end
   local specs = Q.Specs()
+  -- The minimap only gets pins on the map you're on (and ready turn-ins, which sit on its edge
+  -- from anywhere): HereBeDragons moves every minimap pin each frame you move.
+  local pmap = HBD and HBD:GetPlayerZone()
+  local spawned = {}
+  if ns.Spawns and spawnKey then for _, it in ipairs(ns.Spawns.Open()) do spawned[it.quest] = true end end
   -- Areas under the ! and ? icons.
   table.sort(specs, function(a, b)
     if (a.kind == "area") ~= (b.kind == "area") then return a.kind == "area" end
     return a.key < b.key
   end)
-  local keys = {}
-  for i, sp in ipairs(specs) do keys[i] = sp.key end
+  local keys = { tostring(pmap) }
+  for _, sp in ipairs(specs) do keys[#keys + 1] = sp.key .. (spawned[sp.id] and "s" or "") end
   local key = table.concat(keys, "|")
   if key == lastKey and not force then return end
   Q.Clear()
@@ -164,10 +171,14 @@ function Q.Update(force)
     local wpin = Acquire(); Dress(wpin, sp, true)
     Pins:AddWorldMapIconMap(OWNER, wpin, sp.map, sp.x, sp.y, HBD_PINS_WORLDMAP_SHOW_PARENT or 1)
     shown[#shown + 1] = wpin
-    local mpin = Acquire(); Dress(mpin, sp, false)
-    -- Ready turn-ins stay on the minimap's edge when far away; the rest only show nearby.
-    Pins:AddMinimapIconMap(OWNER, mpin, sp.map, sp.x, sp.y, false, sp.kind == "turnin" and sp.ready)
-    shown[#shown + 1] = mpin
+    local edge = sp.kind == "turnin" and sp.ready
+    local mini = edge or (sp.map == pmap and not (sp.kind == "area" and spawned[sp.id]))
+    if mini then
+      local mpin = Acquire(); Dress(mpin, sp, false)
+      -- Ready turn-ins stay on the minimap's edge when far away; the rest only show nearby.
+      Pins:AddMinimapIconMap(OWNER, mpin, sp.map, sp.x, sp.y, false, edge)
+      shown[#shown + 1] = mpin
+    end
   end
 end
 
@@ -181,11 +192,9 @@ local DOT = "Interface\\AddOns\\" .. ADDON .. "\\Art\\Arrow\\pin_dot"
 local SHADE = "Interface\\AddOns\\" .. ADDON .. "\\Art\\Arrow\\pin_shade"
 local SPAWNS = {}           -- HereBeDragons owner for spawn pins
 local MAX_DOTS = 120        -- per objective and map (spread evenly over the list)
-local MAX_MINI = 30         -- minimap dots, nearest first
+local MAX_MINI = 20         -- minimap dots, nearest first
 local LINK = 70             -- yards: spawns closer than this share a shaded area
-local HBD = LibStub and LibStub("HereBeDragons-2.0", true)
 local dotPool, shadePool, spawnShown, shades = {}, {}, {}, {}
-local spawnKey
 
 local function QuestieRunning() return ns.Spawns.AddOnLoaded("Questie") end
 

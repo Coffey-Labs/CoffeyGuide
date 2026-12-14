@@ -369,7 +369,8 @@ end
 function ns.StillOpen()
   local out = {}
   for i, step in ipairs(ns.route) do
-    if ns.StepState(step) == "behind" then out[#out + 1] = i end
+    -- Only class quest and mount steps can be "behind": don't work out every other step.
+    if (step.kind == "class" or step.kind == "mount") and ns.StepState(step) == "behind" then out[#out + 1] = i end
   end
   return out
 end
