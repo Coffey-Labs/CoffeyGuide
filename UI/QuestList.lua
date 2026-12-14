@@ -377,6 +377,13 @@ end
 -- The game's own quest watch list, hidden while ours shows (a setting). Only our own hide is
 -- ever undone, so another addon that hides it keeps it hidden. Not touched in combat; fixed up
 -- when combat ends.
+-- Is the list wanted? Off by the setting, and while Questie runs (its own tracker does this job)
+-- unless questListQuestie asks for both.
+function L.Wanted()
+  if not (ns.db and ns.db.questList) then return false end
+  return ns.db.questListQuestie or not (ns.Spawns and ns.Spawns.AddOnLoaded("Questie"))
+end
+
 local watchHooked, weHid = false, false
 local function GameWatch()
   -- Classic: QuestWatchFrame. Wrath-era: WatchFrame. Modern clients (WoW Forever): ObjectiveTrackerFrame.
@@ -385,7 +392,7 @@ end
 function L.UpdateGameWatch()
   local w = GameWatch()
   if not w then return end
-  local function ours() return ns.db.questList and ns.db.hideQuestWatch and frame and frame:IsVisible() end
+  local function ours() return L.Wanted() and ns.db.hideQuestWatch and frame and frame:IsVisible() end
   if not watchHooked then
     watchHooked = true
     local function again(self)
@@ -408,7 +415,7 @@ end
 function L.Refresh()
   if not (frame and ns.db) then return end
   local any = next(ns.logIDs) ~= nil
-  if not ns.db.questList or not any then
+  if not L.Wanted() or not any then
     frame:Hide(); L.UpdateGameWatch(); return
   end
   if frame:GetParent() ~= (Docked() or UIParent) then L.Place() end
@@ -490,7 +497,13 @@ ns.On("SettingsChanged", function()
   if C_Timer and C_Timer.After then C_Timer.After(0, again) else again() end
 end)
 ns.On("ToggleQuestList", function()
-  ns.db.questList = not ns.db.questList
+  if L.Wanted() then
+    ns.db.questList = false
+  else
+    -- Asked for while Questie runs: show it alongside Questie from now on.
+    ns.db.questList = true
+    if ns.Spawns and ns.Spawns.AddOnLoaded("Questie") then ns.db.questListQuestie = true end
+  end
   L.Refresh()
   ns.Print(ns.db.questList and "quest list on." or "quest list off (the game's own shows again).")
 end)

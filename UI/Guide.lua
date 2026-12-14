@@ -637,6 +637,8 @@ local SECTIONS = {
   { "Quests", {
     { "questList", "Quest list",
       "The quests in your log by zone, with live counts. Ready ones say where they go and which way. Click a quest for the arrow, shift-click to link it, right-click for more. Drag it anywhere while unlocked." },
+    { "questListQuestie", "Show the quest list while Questie is running",
+      "Off: Questie's own quest tracker does the job, so the guide's list stays hidden while Questie is loaded." },
     { "questListDocked", "Dock the quest list under the tracker",
       "Off: its own window with no background, on the right of the screen where the game's list sits." },
     { "hideQuestWatch", "Hide the game's quest watch list while the quest list shows" },
@@ -657,7 +659,9 @@ local SECTIONS = {
     { "pins", "Show waypoints on the world map and minimap" },
   } },
   { "Talents and gear", {
-    { "talentGlow", "Highlight the next talent in the talent window" },
+    { "talentAdvice", "Talent advice",
+      "The next pick from the talent plan: on the tracker when you have a point to spend or one is missing, in the level-up popup and chat, and highlighted in the talent window. Off: none of these. The plan stays in the full guide's Talents & Spec tab." },
+    { "talentGlow", "Highlight the next talent in the talent window", "Needs Talent advice on." },
     { "rankUp", "Put new spell ranks on your action bars",
       "When you learn a new rank, buttons that had your best rank move up to it (after combat). Buttons you keep on a lower rank on purpose, macros and items stay as they are." },
     { "gearAdvisor", "Upgrade % in item tooltips and a popup for bag upgrades" },

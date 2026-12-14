@@ -526,7 +526,7 @@ local function OpenMenu(rebuild)
   head("Tracker")
   item(IsCompact() and "Full tracker" or "Compact tracker", function() ns.Fire("ToggleCompact") end)
   if ns.Theme.Ornate() then item("Theme: " .. ns.Theme.Label() .. "  |cff9a9a9a\194\187|r", page("theme")) end
-  item(ns.db.questList and "Hide the quest list" or "Show the quest list", function() ns.Fire("ToggleQuestList") end)
+  item(ns.QuestList.Wanted() and "Hide the quest list" or "Show the quest list", function() ns.Fire("ToggleQuestList") end)
   item(ns.db.lock and "Unlock (move the tracker, arrow, list)" or "Lock in place", function() ns.ToggleLock() end)
   item("Open the full guide", function() ns.Fire("OpenGuide") end)
   item("Hide the tracker", function() frame:Hide(); ns.char.hidden = true end)
@@ -974,8 +974,9 @@ local function HeadsUp(step)
       tipTitle = "Make room in your quest log",
       tipLines = { "The Quest Log tab lists quests the guide won't turn in and grey ones, with an Abandon button." } }
   end
-  local L, plan, info, behind = ns.PendingTalent()
-  local unspent = ns.UnspentTalentPoints()
+  local L, plan, info, behind
+  if ns.db.talentAdvice then L, plan, info, behind = ns.PendingTalent() end
+  local unspent = plan and ns.UnspentTalentPoints() or 0
   if plan and (unspent > 0 or behind) then
     local head = unspent > 0 and (ns.C("good") .. (unspent == 1 and "1 talent point:" or (unspent .. " talent points:")) .. "|r ")
                  or (ns.C("warn") .. "Missing talent:|r ")
