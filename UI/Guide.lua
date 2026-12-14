@@ -139,10 +139,8 @@ function render.questlog(list)
   for _, gr in ipairs(groups) do
     for _, q in ipairs(gr.quests) do total = total + 1; if q.complete then ready = ready + 1 end end
   end
-  local questie = QuestieLoader and ns.db.useQuestie
-  Header("Quest Log", ("%d of %d quests, %s%d ready to turn in|r. %s")
-    :format(total, ns.LogMax(), ns.C("good"), ready, questie and "Click a finished quest for an arrow to its turn-in NPC."
-      or "Install Questie to get arrows to turn-in NPCs."))
+  Header("Quest Log", ("%d of %d quests, %s%d ready to turn in|r. Click a finished quest for an arrow to where it's handed in.")
+    :format(total, ns.LogMax(), ns.C("good"), ready))
   SetSelector(nil)
   -- Quests worth dropping: the guide won't turn them in, or they're grey.
   local cleanup = ns.LogCleanup()
@@ -172,12 +170,23 @@ function render.questlog(list)
     local objs = {}
     for _, o in ipairs(q.objectives) do objs[#objs + 1] = (o.done and ns.C("good") or "|cffcccccc") .. (o.text or "") .. "|r" end
     local diff = GetQuestDifficultyColor and GetQuestDifficultyColor(q.level or 1) or { r = 1, g = 1, b = 1 }
-    local wp = q.complete and q.id and ns.QuestieWaypoint(q.id, "finish")
+    -- Where a finished quest goes: the guide's own turn-in (NPC and coordinates), else Questie's.
+    local t = q.complete and q.id and ns.TurninFor(q.id) or nil
+    local wp = t and t.wp
+    local sub = table.concat(objs, "\n")
+    if q.complete then
+      local zone = wp and select(3, ns.WaypointDirection(wp))
+      local where = zone and ("in " .. zone)
+      sub = ns.C("good") .. "Ready to turn in|r"
+        .. ((t and t.npc) and ("  |cffcccccc" .. t.npc .. (where and (", " .. where) or "") .. "|r") or "")
+      local cur = ns.route[ns.CurrentIndex()]
+      if t and t.step and t.step ~= cur then sub = sub .. "\n|cff8a8a8aThe guide hands it in at: " .. (t.step.title or "?") .. "|r" end
+    end
     list:Add({
       status = q.complete and UI.STATUS.done or (q.failed and UI.STATUS.skipped or UI.STATUS.current),
       icon = q.complete and ns.ACT_ICONS.turnin or ns.ACT_ICONS.accept,
       title = ("|cff%02x%02x%02x[%d]|r %s"):format(diff.r * 255, diff.g * 255, diff.b * 255, q.level or 0, q.title),
-      sub = q.complete and (ns.C("good") .. "Ready to turn in|r") or table.concat(objs, "\n"),
+      sub = sub,
       right = q.complete and (wp and (ns.C("cur") .. "click: arrow|r") or "|cff808080no NPC location|r") or nil,
       rightWidth = 90,
       highlight = q.complete,

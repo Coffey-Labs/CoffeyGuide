@@ -124,6 +124,13 @@ local function CreateArrow()
   arrow.dist:SetPoint("TOP", arrow.label, "BOTTOM", 0, -1)
   arrow:SetScript("OnClick", function() ns.Fire("ToggleTracker", true) end)
 
+  -- Text is only set when it changes: this runs 20 times a second.
+  local shownLabel, shownDist
+  local function Texts(self, label, dist)
+    if label ~= shownLabel then shownLabel = label; self.label:SetText(label) end
+    -- dist: whole yards, or a word ("other continent", "").
+    if dist ~= shownDist then shownDist = dist; self.dist:SetText(type(dist) == "number" and (dist .. " yd") or dist) end
+  end
   local acc = 0
   arrow:SetScript("OnUpdate", function(self, elapsed)
     acc = acc + elapsed
@@ -133,17 +140,16 @@ local function CreateArrow()
     if not t or not HBD then self:Hide(); return end
     local px, py, pinst = HBD:GetPlayerWorldPosition()
     local tx, ty, tinst = HBD:GetWorldCoordinatesFromZone(t.x, t.y, t.map)
-    self.label:SetText(t.label or "")
-    if not px or not tx then self.dist:SetText(""); return end
+    if not px or not tx then Texts(self, t.label or "", ""); return end
     if pinst ~= tinst then
       self.tex:SetRotation(0)
       self.tex:SetVertexColor(0.6, 0.6, 0.6)
-      self.dist:SetText("other continent")
+      Texts(self, t.label or "", "other continent")
       return
     end
     local angle, dist = HBD:GetWorldVector(pinst, px, py, tx, ty)
     local facing = GetPlayerFacing and GetPlayerFacing()
-    if not angle or not facing then self.dist:SetText(""); return end
+    if not angle or not facing then Texts(self, t.label or "", ""); return end
     self.tex:SetRotation(angle - facing)
     if dist < 15 then
       self.tex:SetVertexColor(0.3, 1, 0.3)
@@ -151,7 +157,7 @@ local function CreateArrow()
     else
       self.tex:SetVertexColor(1, 0.82, 0)
     end
-    self.dist:SetText(("%d yd"):format(dist))
+    Texts(self, t.label or "", math.floor(dist))
   end)
 end
 

@@ -128,7 +128,8 @@ function ns.PartyStatus()
       local d = i - cur
       where = ("%d step%s %s"):format(math.abs(d), math.abs(d) == 1 and "" or "s", d > 0 and "ahead" or "behind")
     elseif m.step then
-      for _, st in ipairs(ns.ALLSTEPS) do if st.id == m.step then where = "on " .. (st.title or "?"); break end end
+      local title = ns.STEP_TITLES and ns.STEP_TITLES[m.step]
+      if title then where = "on " .. title end
     end
     local _, class = UnitClass and UnitClass(name)
     out[#out + 1] = { name = ShortName(name), class = class, level = m.level, where = where or "on the route" }

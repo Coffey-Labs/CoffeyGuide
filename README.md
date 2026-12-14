@@ -29,7 +29,10 @@ uses that name and the `/fg` command.
   count, Done and Show on map, then the next two objectives, one heads-up at a time
   (a jump offer, a talent point, a class quest left open) and where you go after this
   zone. When a quest is ready and its turn-in NPC is within 100 yards, it goes first
-  while you're passing. Compact mode is just the next action, with a checkbox.
+  while you're passing. A turn-in for a finished quest reads READY TO TURN IN with the
+  distance and direction to the NPC (and the zone, if it's elsewhere), and a finished
+  quest that this stop doesn't hand in gets a heads-up with where it goes. Compact mode
+  is just the next action, with a checkbox.
 - **Tracker themes**: the tracker wears art for your class and talent tree, 37 looks in
   all: a look for each class before level 10 and one for every tree, each with its own
   emblem, corners, top ornament and drifting particles (Protection Paladins get an
@@ -62,7 +65,9 @@ uses that name and the `/fg` command.
   have spent, with the next talent highlighted in the talent window.
 - **Spec guides** for all 27 specs.
 - **Gear**: an upgrade score in item tooltips, a bag-upgrade popup, quest-reward
-  advice, and level 20/30/40/50 and pre-raid best-in-slot lists.
+  advice, and level 20/30/40/50 and pre-raid best-in-slot lists. Only items your class
+  can equip count as upgrades (no other classes' items, no untrained weapon types, no
+  off-hand weapons without Dual Wield).
 - **Professions**: a leveling guide for each profession you have learned.
 - **Gold and extras**: gold-making tips, mounts, attunements and dungeon notes.
 - Optional quality-of-life settings (auto accept, auto turn-in, sell gray items,

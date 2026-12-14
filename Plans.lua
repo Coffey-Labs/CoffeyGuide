@@ -1,6 +1,7 @@
 -- Coffey's Leveling Guide quest plans: quest-by-quest checklists attached to route steps, live quest-log
 -- tracking, and optional Questie database lookups for NPC locations (never required).
 local ADDON, ns = ...
+local HBD = LibStub and LibStub("HereBeDragons-2.0", true)
 
 ns.logComplete = {}   -- questID -> true when objectives are complete (ready to turn in)
 ns.logObjectives = {} -- questID -> { { name, done, have, need }, ... } for quests in the log
@@ -380,6 +381,110 @@ function ns.SubWaypoints(s)
 end
 
 ---------------------------------------------------------------------------
+-- Turn-ins: where a quest that's ready goes, and which way that is from here
+---------------------------------------------------------------------------
+-- questID -> { { step, row }, ... } for every turn-in row on this character's route, in route
+-- order. Built once: the route and plans don't change during a session.
+local turninIndex
+local function TurninIndex()
+  if turninIndex then return turninIndex end
+  turninIndex = {}
+  for _, step in ipairs(ns.route or {}) do
+    for _, s in ipairs(ns.PlanFor(step) or {}) do
+      local id = s.act == "turnin" and QuestID(s)
+      if id then
+        turninIndex[id] = turninIndex[id] or {}
+        table.insert(turninIndex[id], { step = step, row = s })
+      end
+    end
+  end
+  return turninIndex
+end
+
+-- Where to hand in a quest: the guide's own turn-in row (the first one not yet done, from the
+-- step you're on), else Questie's turn-in NPC. Returns { npc, wp, step } or nil.
+function ns.TurninFor(id)
+  if not id then return nil end
+  local list = TurninIndex()[id]
+  if list then
+    local cur = ns.route[ns.CurrentIndex()]
+    local pick
+    for _, e in ipairs(list) do
+      if not ns.SubDone(e.step, e.row) then
+        pick = pick or e
+        if e.step == cur then pick = e; break end
+      end
+    end
+    pick = pick or list[#list]
+    local wps = ns.SubWaypoints(pick.row)
+    return { npc = pick.row.npc or (wps and wps[1] and wps[1][4]), wp = wps and wps[1], step = pick.step }
+  end
+  local wp = ns.QuestieWaypoint(id, "finish")
+  if wp then return { npc = wp[4], wp = wp } end
+end
+
+local COMPASS = { "north", "northwest", "west", "southwest", "south", "southeast", "east", "northeast" }
+local function MapName(map)
+  local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(map)
+  return info and info.name or nil
+end
+
+-- Which way a waypoint { map, x, y } is from the player: distance in yards, a compass word, and
+-- the zone's name when it isn't the one you're in. All nil when the game can't say (no
+-- HereBeDragons, no position, an instance). Same continent only for the distance.
+function ns.WaypointDirection(wp)
+  if not (wp and wp[1] and wp[2] and wp[3]) then return nil end
+  local zone
+  local pmap = HBD and HBD.GetPlayerZone and HBD:GetPlayerZone()
+  -- Name the zone only when you're somewhere else. Not before the game knows where you are,
+  -- and a cave or building inside the zone (a child map of it) counts as being there.
+  if pmap and pmap ~= wp[1] then
+    local m, inside = pmap, false
+    for _ = 1, 4 do
+      local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(m)
+      m = info and info.parentMapID
+      if not m or m == 0 then break end
+      if m == wp[1] then inside = true; break end
+    end
+    if not inside then zone = MapName(wp[1]) end
+  end
+  if not HBD then return nil, nil, zone end
+  local px, py, pinst = HBD:GetPlayerWorldPosition()
+  local tx, ty, tinst = HBD:GetWorldCoordinatesFromZone(wp[2] / 100, wp[3] / 100, wp[1])
+  if not (px and tx) or pinst ~= tinst then return nil, nil, zone end
+  local angle, dist = HBD:GetWorldVector(pinst, px, py, tx, ty)
+  if not angle then return nil, nil, zone end
+  -- HereBeDragons angles run counterclockwise from north, like GetPlayerFacing.
+  local word = COMPASS[math.floor((angle + math.pi / 8) / (math.pi / 4)) % 8 + 1]
+  return math.floor(dist + 0.5), word, zone
+end
+
+-- "230 yd northeast", "in Orgrimmar", "in Orgrimmar, 900 yd east", or nil.
+function ns.DirectionText(wp)
+  local dist, word, zone = ns.WaypointDirection(wp)
+  local where = dist and (dist < 15 and "right here" or ("%d yd %s"):format(dist, word)) or nil
+  if zone and where then return "in " .. zone .. ", " .. where end
+  return zone and ("in " .. zone) or where
+end
+
+-- A quest in the log that can be handed in: the log says complete, or it has no objectives at
+-- all (a delivery or "go talk to" quest, which the log may not flag as complete).
+function ns.QuestReady(id)
+  if not (id and ns.logIDs[id]) then return false end
+  if ns.logComplete[id] then return true end
+  local objs = ns.logObjectives[id]
+  return objs ~= nil and #objs == 0
+end
+
+-- A turn-in row whose quest is ready in the log (true), still being worked on (false), or not
+-- in the log at all (nil).
+function ns.TurninReady(s)
+  local id = s and s.act == "turnin" and QuestID(s)
+  if not id or not ns.logIDs[id] then return nil end
+  return ns.QuestReady(id)
+end
+
+---------------------------------------------------------------------------
 -- Quest log snapshot (objectives + completion), used by the Quest Log tab
 ---------------------------------------------------------------------------
 function ns.QuestLogSnapshot()
@@ -505,7 +610,6 @@ ns.On("QuestLogChanged", ns.ScanLogCompletion)
 --  go: done once you have done anything later in the same plan (or, for the
 --      last step of a plan, in the next route step that has a plan).
 ---------------------------------------------------------------------------
-local HBD = LibStub and LibStub("HereBeDragons-2.0", true)
 local HEARTHSTONE = 8690
 
 local function Lower(t) return (t or ""):lower() end
@@ -706,7 +810,7 @@ local function NearbyTurnin(step, plan, first)
   for i = first + 1, #plan do
     local s = plan[i]
     local id = s.act == "turnin" and QuestID(s)
-    if id and ns.logComplete[id] and not ns.SubDone(step, s) then
+    if id and ns.QuestReady(id) and not ns.SubDone(step, s) then
       local key = step.id .. ":" .. s._i
       local d = RowDistance(s)
       if d and d > AWAY then snoozed[key] = nil end
@@ -749,8 +853,11 @@ function ns.CheckNearby()
   if not step then return end
   local _, _, near = ns.NowRow(step)
   local key = near and near.key or false
-  if key ~= lastNear then lastNear = key; ns.Fire("Refresh")
-  elseif near then ns.Fire("NearbyMoved", near.dist) end
+  if key ~= lastNear then lastNear = key; ns.Fire("Refresh"); return end
+  if near then ns.Fire("NearbyMoved", near.dist); return end
+  -- A ready turn-in in NOW shows which way to go: keep that current too.
+  local plan, now = ns.NowRow(ns.route[ns.ViewIndex()])
+  if plan and now and ns.TurninReady(plan[now]) then ns.Fire("NearbyMoved") end
 end
 
 if C_Timer and C_Timer.NewTicker then

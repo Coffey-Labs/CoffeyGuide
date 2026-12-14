@@ -58,12 +58,19 @@ end
 
 -- A plan row as a headline and a second line. Accept and turn-in rows: the verb and quest, then
 -- who and the note. Other rows: the text up to the first semicolon, then the rest.
-local function Split(s)
+local function Split(s, isNow)
   local name = s.quest and s.quest[1]
   local tag = s.quest and s.act ~= "turnin" and ns.QuestTagText(s.quest[2]) or ""
   if (s.act == "accept" or s.act == "turnin") and name then
     local head = (s.act == "accept" and "Accept " or "Turn in ") .. Gold(name) .. tag
     local who = s.npc and ((s.act == "accept" and "From " or "At ") .. s.npc) or nil
+    if s.act == "turnin" then
+      if not isNow and ns.TurninReady(s) then head = head .. "  " .. ns.C("good") .. "ready|r" end
+      -- The zone, when it's not the one you're in ("At Orgnil Soulscar, Orgrimmar").
+      local wps = ns.SubWaypoints(s)
+      local _, _, zone = ns.WaypointDirection(wps and wps[1])
+      if zone then who = (who and (who .. ", ") or "In ") .. zone end
+    end
     local note = s.text and s.text ~= "" and s.text or nil
     return head, (who and note) and (who .. ". " .. note) or who or note
   end
@@ -89,6 +96,23 @@ local function HearthNote(s)
   if not cd then return nil end
   if cd <= 0 then return ns.C("good") .. "Hearthstone ready|r" end
   return ns.C("warn") .. "Hearthstone ready in " .. ns.FormatDuration(cd) .. ": fly or ride instead?|r"
+end
+
+-- NOW's label for a turn-in. A nearby one: READY and how close. One the plan has reached: READY
+-- and which way to go when the quest log says it's complete, a warning when it says it isn't.
+local SHORT = { north = "N", northwest = "NW", west = "W", southwest = "SW", south = "S", southeast = "SE", east = "E", northeast = "NE" }
+local function TurninLabel(s, near)
+  if near then
+    return ns.C("cur") .. "NOW|r   " .. ns.C("good") .. ("READY · %d YD|r"):format(near.dist)
+      .. (near.more > 0 and ("  |cff808080+" .. near.more .. " more here|r") or "")
+  end
+  local ready = ns.TurninReady(s)
+  if ready == nil then return nil end
+  if not ready then return ns.C("cur") .. "NOW|r   " .. ns.C("warn") .. "NOT FINISHED YET|r" end
+  local wps = ns.SubWaypoints(s)
+  local dist, word = ns.WaypointDirection(wps and wps[1])
+  return ns.C("cur") .. "NOW|r   " .. ns.C("good") .. "READY TO TURN IN"
+    .. (dist and (dist < 15 and " · HERE" or (" · %d YD %s"):format(dist, SHORT[word] or "")) or "") .. "|r"
 end
 
 local function FlightLabel()
@@ -579,7 +603,8 @@ local function BuildHeadsUp()
     if not (self.tipTitle and GameTooltip) then return end
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:SetText(self.tipTitle, 1, 0.82, 0)
-    for _, l in ipairs(self.tipLines or {}) do GameTooltip:AddLine(l, 0.85, 0.85, 0.85, true) end
+    local lines = type(self.tipLines) == "function" and self.tipLines() or self.tipLines
+    for _, l in ipairs(lines or {}) do GameTooltip:AddLine(l, 0.85, 0.85, 0.85, true) end
     GameTooltip:Show()
   end)
   h:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -625,6 +650,7 @@ local function BuildNow()
 end
 
 local function Create()
+  if frame then return end -- once per session (the widget lists below are built for this frame)
   frame = UI.Panel("CoffeyGuideTracker", UIParent, W, 200)
   frame:SetFrameStrata("MEDIUM")
   frame:SetClampedToScreen(true)
@@ -829,7 +855,7 @@ local function NowContent(step, idx, cur)
   local plan, now, near = ns.NowRow(step)
   if plan and now then
     local s = plan[now]
-    local head, sub = Split(s)
+    local head, sub = Split(s, true)
     local id = s.quest and s.quest[2]
     local c = {
       s = s, i = now, plan = plan, near = near, head = head, sub = sub,
@@ -842,10 +868,11 @@ local function NowContent(step, idx, cur)
     end
     local extra = HearthNote(s) or (s.act == "accept" and PartyNote(id) and (ns.C("info") .. PartyNote(id) .. ": ask them to share it|r"))
     if extra then c.sub = (c.sub and (c.sub .. "\n") or "") .. extra end
+    c.label = TurninLabel(s, near)
     if near then
-      c.label = ns.C("cur") .. "NOW|r   " .. ns.C("good") .. ("READY · %d YD|r"):format(near.dist)
-        .. (near.more > 0 and ("  |cff808080+" .. near.more .. " more here|r") or "")
       c.sub = (s.npc and (s.npc .. ". ") or "") .. "You're passing by, so hand it in now instead of coming back."
+    elseif ns.TurninReady(s) == false then
+      c.sub = (c.sub and (c.sub .. "\n") or "") .. ns.C("warn") .. "Your quest log says it isn't finished: check its objectives.|r"
     end
     c.label = FlightLabel() or c.label
     return c
@@ -900,6 +927,42 @@ local function ThenRows(step, c, max)
   return out
 end
 
+-- A quest that's ready in your log that the route won't bring you back to: its turn-in is at a
+-- step behind this one, or off the route (Questie knows where). A turn-in at this or a later
+-- step is the plan working as written, so it's left to the plan. Returns the closest one, where
+-- it goes and how many more there are. Ones you hid with right-click are left out.
+local stepIndex, stepIndexFor = {}, nil
+local function RouteIndex(st)
+  if stepIndexFor ~= ns.route then
+    stepIndex, stepIndexFor = {}, ns.route
+    for i, s in ipairs(ns.route) do stepIndex[s] = i end
+  end
+  return stepIndex[st]
+end
+ns.On("QuestTurnedIn", function(id) if id and ns.char and ns.char.readyHide then ns.char.readyHide[id] = nil end end)
+local function ReadyElsewhere(step)
+  local here = {}
+  for _, s in ipairs(ns.PlanFor(step) or {}) do
+    if s.act == "turnin" and s.quest and s.quest[2] then here[s.quest[2]] = true end
+  end
+  for _, q in ipairs(step.quests or {}) do if type(q) == "table" and q[2] then here[q[2]] = true end end
+  local hide, skip = ns.char.readyHide or {}, ns.char.skipQuest or {}
+  local best, bestD, bestT, count = nil, nil, nil, 0
+  local at = RouteIndex(step) or 0
+  for id in pairs(ns.logIDs) do
+    if not here[id] and not hide[id] and not skip[id] and ns.QuestReady(id) then
+      local t = ns.TurninFor(id)
+      local later = t and t.step and (RouteIndex(t.step) or 0) >= at
+      if t and t.wp and not later then
+        count = count + 1
+        local d = ns.WaypointDirection(t.wp) or math.huge
+        if not best or d < bestD or (d == bestD and id < best) then best, bestD, bestT = id, d, t end
+      end
+    end
+  end
+  if best then return best, bestT, count - 1 end
+end
+
 -- The heads-up below THEN: a quest log about to overflow, an unspent or missing talent, a class
 -- quest or mount left open, a dungeon to get quests for, then an attunement step that fits here.
 -- Only the first that applies.
@@ -930,6 +993,27 @@ local function HeadsUp(step)
       text = ns.C("warn") .. "Still open:|r " .. (st.title or "?") .. (#open > 1 and ("  |cff808080+" .. (#open - 1) .. " more|r") or ""),
       button = "View", onClick = function() ns.SetView(open[1]) end,
       tipTitle = "Still open", tipLines = { "A class quest or mount you've outleveled without doing. It no longer holds up the route. View it; Done or Skip there clears this." } }
+  end
+  local rid, rt, rmore = ReadyElsewhere(step)
+  if rid then
+    local title = ns.logIDs[rid]
+    title = type(title) == "string" and title or "Quest"
+    -- Worked out on hover, so the distance is current.
+    local function tip()
+      local where = ns.DirectionText(rt.wp)
+      local out = { (rt.npc and ("Turn it in at " .. rt.npc) or "Turn it in") .. (where and (", " .. where) or "") .. "." }
+      if rt.step then out[#out + 1] = "The route handed it in at " .. (rt.step.title or "an earlier step") .. ", which is behind you." end
+      if not rt.step then out[#out + 1] = "It isn't on the guide's route; the location comes from Questie." end
+      out[#out + 1] = "Map sets the arrow. Right-click to stop reminding you about this quest."
+      return out
+    end
+    return { icon = ns.ACT_ICONS.turnin,
+      text = ns.C("good") .. "Ready:|r " .. Gold(title) .. (rt.npc and ("  |cffaaaaaa" .. rt.npc .. "|r") or "")
+        .. (rmore > 0 and ("  |cff808080+" .. rmore .. " more|r") or ""),
+      button = "Map",
+      onClick = function() ns.Fire("SetWaypoints", { id = "ready:" .. rid, title = title, wp = { rt.wp } }, true) end,
+      onRightClick = function() ns.char.readyHide = ns.char.readyHide or {}; ns.char.readyHide[rid] = true; ns.Fire("Refresh") end,
+      tipTitle = title .. " is complete", tipLines = tip }
   end
   local dst, ddone, dhave, dmissing = ns.DungeonPrep()
   if dst then
@@ -973,7 +1057,12 @@ local function RefreshCompact(step, idx, cur, c, zf, banner, look)
   frame.close:Show(); frame.dots:Show()
   y = LayoutBanner(banner, y + 24)
   local text = (c.label and FlightLabel() and (FlightLabel() .. "\n") or "") .. c.head .. (c.count and ("  " .. UI.AccentHex() .. c.count .. "|r") or "")
-  if c.near then text = text .. ("  " .. ns.C("good") .. "%d yd|r"):format(c.near.dist) end
+  if c.near then text = text .. ("  " .. ns.C("good") .. "%d yd|r"):format(c.near.dist)
+  elseif c.s and ns.TurninReady(c.s) then
+    local wps = ns.SubWaypoints(c.s)
+    local dist, word = ns.WaypointDirection(wps and wps[1])
+    text = text .. "  " .. ns.C("good") .. "ready" .. (dist and (dist < 15 and " · here" or ("  %d yd %s"):format(dist, SHORT[word] or "")) or "") .. "|r"
+  end
   if idx ~= cur then text = text .. "  " .. ns.C("info") .. "(viewing)|r" end
   frame.action:ClearAllPoints()
   if banner then frame.action:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -y)
@@ -1295,14 +1384,19 @@ ctx:SetScript("OnEvent", function(_, e)
   else context.override = false end
   if ns.db then ApplyContext() end
 end)
--- Mouseover fade needs polling; only runs while that option is on.
+-- Mouseover fade needs polling; the poll is only installed while that option is on.
 local acc = 0
-ctx:SetScript("OnUpdate", function(_, elapsed)
+local function Poll(_, elapsed)
   acc = acc + elapsed
   if acc < 0.2 then return end
   acc = 0
-  if frame and ns.db and ns.db.mouseoverFade and frame:IsShown() then ApplyContext() end
-end)
+  if frame and frame:IsShown() then ApplyContext() end
+end
+local function UpdatePoll()
+  ctx:SetScript("OnUpdate", (ns.db and ns.db.mouseoverFade) and Poll or nil)
+end
+ns.On("Login", UpdatePoll)
+ns.On("SettingsChanged", function() UpdatePoll(); if ns.db and not ns.db.mouseoverFade then ApplyContext() end end)
 
 ---------------------------------------------------------------------------
 -- Wiring
@@ -1318,15 +1412,16 @@ ns.On("Refresh", function()
     if frame:IsShown() and step and step.id == menu.stepID then OpenMenu(true) else menu:Hide() end
   end
 end)
--- The distance on a nearby turn-in updates as you walk, without a full refresh.
-ns.On("NearbyMoved", function(dist)
+-- The distance on a turn-in in NOW (nearby, or ready where the plan is) updates as you walk,
+-- without a full refresh.
+ns.On("NearbyMoved", function()
   if not (frame and frame:IsShown()) then return end
-  local _, _, near = ns.NowRow(ns.route[ns.ViewIndex()])
-  if near and IsCompact() then Refresh()
-  elseif near then
-    frame.now.label:SetText(ns.C("cur") .. "NOW|r   " .. ns.C("good") .. ("READY · %d YD|r"):format(dist)
-      .. (near.more > 0 and ("  |cff808080+" .. near.more .. " more here|r") or ""))
-  end
+  local plan, now, near = ns.NowRow(ns.route[ns.ViewIndex()])
+  local s = plan and now and plan[now]
+  local label = s and TurninLabel(s, near)
+  if not label then return end
+  if IsCompact() then Refresh()
+  elseif not FlightLabel() then frame.now.label:SetText(label) end
 end)
 if C_Timer and C_Timer.NewTicker then
   C_Timer.NewTicker(30, function() if hearthShown and frame and frame:IsShown() then Refresh() end end)
