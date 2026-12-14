@@ -997,6 +997,42 @@ SlashCmdList.COFFEYGUIDE("quests")
 ns.LogPressure, ns.PendingTalent, ns.UnspentTalentPoints, ns.StillOpen = saved[1], saved[2], saved[3], saved[4]
 PLAYER_POS = nil; questLog = {}; fire("QUEST_LOG_UPDATE"); ns.SetView(nil)
 
+-- Talent advice: the tracker's talent line and the level-up talent, and one setting for both.
+do
+  local keep = { ns.LogPressure, ns.PendingTalent, ns.UnspentTalentPoints, ns.StillOpen, ns.Print }
+  local fakePlan = { "Harness Talent", 1, "a test pick" }
+  ns.LogPressure = function() end; ns.StillOpen = function() return {} end
+  ns.PendingTalent = function() return 12, fakePlan, nil, false end
+  ns.UnspentTalentPoints = function() return 1 end
+  local said = {}
+  ns.Print = function(msg, ...) said[#said + 1] = tostring(msg); return keep[5](msg, ...) end
+  local function talentSaid() for _, m in ipairs(said) do if m:find("talent:") then return true end end end
+  local B = ns.GetActiveBuild()
+  local lvl
+  for l = 10, 60 do if B and B.talents and B.talents[l] then lvl = l; break end end
+  ns.SetView(nil); ns.Fire("Refresh")
+  if trk and trk.heads and trk.heads._shown then
+    assert((trk.heads.text._text or ""):find("talent point"), "talent advice on the tracker: " .. tostring(trk.heads.text._text))
+    ns.db.talentAdvice = false; ns.Fire("SettingsChanged")
+    assert(not (trk.heads._shown and (trk.heads.text._text or ""):find("talent")), "talent advice off: no talent line on the tracker")
+    ns.db.talentAdvice = true; ns.Fire("SettingsChanged")
+    print("talent advice: tracker line, and the setting takes it away")
+  else
+    print("talent advice: something else holds the heads-up slot; tracker line not checked")
+  end
+  if lvl then
+    local quiet, toasts = ns.db.quiet, ns.db.toasts
+    ns.db.quiet, ns.db.toasts = false, true
+    ns.Fire("LevelUp", lvl); assert(talentSaid(), "level-up: the talent is named")
+    said = {}; ns.db.talentAdvice = false
+    ns.Fire("LevelUp", lvl); assert(not talentSaid(), "talent advice off: no talent at level-up")
+    ns.db.talentAdvice, ns.db.quiet, ns.db.toasts = true, quiet, toasts
+    print("talent advice: level-up talent line, and the setting takes it away")
+  end
+  ns.LogPressure, ns.PendingTalent, ns.UnspentTalentPoints, ns.StillOpen, ns.Print = keep[1], keep[2], keep[3], keep[4], keep[5]
+  ns.Fire("Refresh")
+end
+
 -- Gear: nothing is suggested that your class can't use.
 ITEMS["item:3001"] = { "INVTYPE_WEAPONOFFHAND", 2, 15, { ITEM_MOD_STAMINA_SHORT = 40, ITEM_MOD_INTELLECT_SHORT = 40 } }
 ITEMS["item:3002"] = { "INVTYPE_HEAD", 4, 1, { ITEM_MOD_STAMINA_SHORT = 90, ITEM_MOD_INTELLECT_SHORT = 90, ITEM_MOD_STRENGTH_SHORT = 90, ITEM_MOD_AGILITY_SHORT = 90 } }
@@ -1241,6 +1277,16 @@ if qRows.id then
   -- Fold, toggle off, and the setting brings the game's list back.
   ns.char.qlFolded = true; ns.QuestList.Refresh(); ns.char.qlFolded = nil
   ns.Fire("ToggleQuestList"); assert(not ql._shown, "toggled off"); ns.Fire("ToggleQuestList")
+  -- Questie running: the list steps aside (its tracker does this job), unless it's asked for.
+  assert(ql._shown, "toggled back on")
+  C_AddOns = { IsAddOnLoaded = function(n) return n == "Questie" end }
+  ns.QuestList.Refresh(); assert(not ql._shown, "Questie running: the quest list steps aside")
+  ns.Fire("ToggleQuestList")
+  assert(ql._shown and ns.db.questList and ns.db.questListQuestie, "asked for while Questie runs: shown, and remembered")
+  ns.Fire("ToggleQuestList"); assert(not ql._shown and not ns.db.questList, "and off again")
+  ns.db.questList, ns.db.questListQuestie = true, false
+  C_AddOns = nil; ns.QuestList.Refresh(); assert(ql._shown, "no Questie: the list is back")
+  print("quest list: steps aside for Questie, and shows with it when asked")
   print("quest list: " .. rows.turnin.quest[1] .. " with objectives, ready line, arrow targets; pins and mob tooltip")
   OBJECTIVES = {}; questLog = {}; fire("QUEST_LOG_UPDATE")
 end

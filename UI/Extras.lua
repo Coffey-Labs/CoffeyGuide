@@ -17,7 +17,7 @@ end
 local function UpdateTalentGlow()
   if not glow then return end
   glow:Hide()
-  if not ns.db or not ns.db.talentGlow then return end
+  if not ns.db or not ns.db.talentAdvice or not ns.db.talentGlow then return end
   local f, name, tab = TalentFrameInfo()
   if not f or not f:IsShown() then return end
   local _, plan, info = ns.PendingTalent()
@@ -68,6 +68,7 @@ ns.On("Login", function()
   if PlayerTalentFrame or TalentFrame then SetupTalentHook() end
 end)
 ns.On("Refresh", UpdateTalentGlow)
+ns.On("SettingsChanged", UpdateTalentGlow)
 
 ---------------------------------------------------------------------------
 -- Level-up popup
@@ -127,7 +128,7 @@ ns.On("LevelUp", function(level)
   -- The popup already says all this; repeat it in chat only when popups are off or quiet mode is.
   local chatty = not ns.db.toasts or not ns.db.quiet
   local build = ns.GetActiveBuild()
-  local plan = build and build.talents and build.talents[level]
+  local plan = ns.db.talentAdvice and build and build.talents and build.talents[level]
   if plan then
     local info = ns.talents.byName[plan[1]]
     lines[#lines + 1] = ("|T%s:16|t |cffffd100Talent:|r %s"):format(info and info.icon or "Interface\\Icons\\INV_Misc_QuestionMark", ns.TalentText(plan))

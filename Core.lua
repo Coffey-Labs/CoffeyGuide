@@ -20,6 +20,8 @@ local DEFAULTS = {
   -- 3.7.0: the guide's own arrow (no TomTom), quest list, quest pins and mob tooltips (no Questie).
   arrowDock = true, questList = true, questListDocked = false, questPins = true, mobTooltips = true, questSpawns = true, rankUp = true,
   hideQuestWatch = true,
+  -- 3.7.1: one switch for all talent advice; the quest list steps aside for Questie.
+  talentAdvice = true, questListQuestie = false,
 }
 
 ns.player = {}
