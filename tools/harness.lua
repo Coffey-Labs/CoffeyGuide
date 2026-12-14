@@ -1285,6 +1285,17 @@ do
   print("spell ranks: best rank moves up, kept low ranks stay, waits for combat and cursor")
 end
 
+-- /cguide perf: times what runs and reports it.
+SlashCmdList.COFFEYGUIDE("perf 30")
+assert(ns.perfState.on, "measuring")
+fire("QUEST_LOG_UPDATE"); ns.Fire("Refresh"); ns.QuestMap.Update(true)
+SlashCmdList.COFFEYGUIDE("perf stop")
+assert(not ns.perfState.on and ns.db.perfReport and #ns.db.perfReport.lines > 3, "a report")
+local sawRefresh = false
+for _, l in ipairs(ns.db.perfReport.lines) do if l:find("Refresh >") then sawRefresh = true end end
+assert(sawRefresh, "Refresh listeners are named in the report")
+print("perf: " .. #ns.db.perfReport.lines .. " report lines")
+
 ns.QuestItemButton = realItemButton
 CoffeyGuide_Binding("check"); CoffeyGuide_Binding("compact"); CoffeyGuide_Binding("waypoint")
 ns.db.colorblind = true; ns.db.accentGold = true; ns.Fire("SettingsChanged")

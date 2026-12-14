@@ -879,13 +879,14 @@ function ns.CheckNearby()
 end
 
 if C_Timer and C_Timer.NewTicker then
-  C_Timer.NewTicker(2, function() pcall(ns.CheckArrival); pcall(ns.CheckNearby) end)
+  C_Timer.NewTicker(2, ns.PerfWrap("ticker: arrival + nearby", function() pcall(ns.CheckArrival); pcall(ns.CheckNearby) end))
 end
 
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "TAXIMAP_OPENED", "UI_INFO_MESSAGE", "HEARTHSTONE_BOUND", "UNIT_SPELLCAST_SUCCEEDED" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
+ns.PerfFrame("Plans", ev)
 ev:SetScript("OnEvent", function(_, e, a1, a2, a3)
   if not ns.char or not ns.char.plan or not ns.route then return end
   local changed = false

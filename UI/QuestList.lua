@@ -478,6 +478,7 @@ end
 
 local regen = CreateFrame("Frame")
 regen:RegisterEvent("PLAYER_REGEN_ENABLED")
+ns.PerfFrame("QuestListRegen", regen)
 regen:SetScript("OnEvent", function() if ns.db then L.UpdateGameWatch() end end)
 
 ns.On("Login", function() Create(); L.Place() end)
@@ -495,5 +496,5 @@ ns.On("ToggleQuestList", function()
 end)
 -- Distances on ready quests stay current while you walk.
 if C_Timer and C_Timer.NewTicker then
-  C_Timer.NewTicker(2, function() if hasReady and frame and frame:IsVisible() and not ns.char.qlFolded then L.Refresh() end end)
+  C_Timer.NewTicker(2, ns.PerfWrap("ticker: quest list", function() if hasReady and frame and frame:IsVisible() and not ns.char.qlFolded then L.Refresh() end end))
 end

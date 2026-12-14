@@ -1387,6 +1387,7 @@ local ctx = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
   pcall(ctx.RegisterEvent, ctx, e)
 end
+ns.PerfFrame("TrackerContext", ctx)
 ctx:SetScript("OnEvent", function(_, e)
   if e == "PLAYER_REGEN_DISABLED" then inCombat = true elseif e == "PLAYER_REGEN_ENABLED" then inCombat = false
   else context.override = false end
@@ -1432,7 +1433,7 @@ ns.On("NearbyMoved", function()
   elseif not FlightLabel() then frame.now.label:SetText(label) end
 end)
 if C_Timer and C_Timer.NewTicker then
-  C_Timer.NewTicker(30, function() if hearthShown and frame and frame:IsShown() then Refresh() end end)
+  C_Timer.NewTicker(30, ns.PerfWrap("ticker: hearth", function() if hearthShown and frame and frame:IsShown() then Refresh() end end))
 end
 
 -- The flight countdown ticks without a full refresh.

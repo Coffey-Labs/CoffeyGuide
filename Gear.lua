@@ -303,7 +303,7 @@ local function InstallTooltip()
   local done = false
   if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
     done = pcall(TooltipDataProcessor.AddTooltipPostCall, Enum.TooltipDataType.Item,
-      function(tt) pcall(OnItemTooltip, tt) end)
+      ns.PerfWrap("tooltip: item", function(tt) pcall(OnItemTooltip, tt) end))
   end
   if not done then
     for _, tt in ipairs({ GameTooltip, ItemRefTooltip }) do
@@ -425,6 +425,7 @@ ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 for _, e in ipairs({ "SKILL_LINES_CHANGED", "LEARNED_SPELL_IN_TAB", "UPDATE_FACTION" }) do pcall(ev.RegisterEvent, ev, e) end
 local skillLines
 local pending = false
+ns.PerfFrame("Gear", ev)
 ev:SetScript("OnEvent", function(_, event)
   if not ns.db then return end
   if event == "QUEST_COMPLETE" then

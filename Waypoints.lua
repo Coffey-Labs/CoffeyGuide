@@ -264,6 +264,7 @@ local function CreateArrow()
   local lastDist, lastT, speed, speedFor
   local arrivedAt -- when you reached a waypoint you set yourself
   local acc, clock = 0, 0
+  ns.PerfFrame("Arrow", arrow)
   arrow:SetScript("OnUpdate", function(self, elapsed)
     acc = acc + elapsed; clock = clock + elapsed
     if acc < 0.04 then return end

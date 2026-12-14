@@ -337,6 +337,7 @@ end
 local sizer = CreateFrame("Frame")
 sizer:Hide()
 local sinceSize = 0
+ns.PerfFrame("MapShades", sizer)
 sizer:SetScript("OnUpdate", function(_, e)
   sinceSize = sinceSize + e
   if sinceSize < 0.1 then return end
@@ -541,7 +542,7 @@ local function InstallTooltip()
   local done = false
   if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
     done = pcall(TooltipDataProcessor.AddTooltipPostCall, Enum.TooltipDataType.Unit,
-      function(tt) pcall(OnUnitTooltip, tt) end)
+      ns.PerfWrap("tooltip: mob", function(tt) pcall(OnUnitTooltip, tt) end))
   end
   if not done and GameTooltip and GameTooltip.HookScript then
     pcall(GameTooltip.HookScript, GameTooltip, "OnTooltipSetUnit", function(t) pcall(OnUnitTooltip, t) end)
@@ -552,7 +553,7 @@ end
 -- Wiring
 ---------------------------------------------------------------------------
 if C_Timer and C_Timer.NewTicker then
-  C_Timer.NewTicker(2, function() if spawnKey then pcall(Q.UpdateMiniSpawns) end end)
+  C_Timer.NewTicker(2, ns.PerfWrap("ticker: minimap spawns", function() if spawnKey then pcall(Q.UpdateMiniSpawns) end end))
 end
 
 ns.On("Login", function()

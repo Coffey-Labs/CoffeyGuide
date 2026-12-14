@@ -133,6 +133,7 @@ end
 -- Notice take-off and landing; tick the countdown while in the air.
 local acc = 0
 local watch = CreateFrame("Frame")
+ns.PerfFrame("FlightWatch", watch)
 watch:SetScript("OnUpdate", function(_, elapsed)
   if not flight then return end
   acc = acc + elapsed
@@ -170,6 +171,7 @@ end
 
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_LOGIN", "TAXIMAP_OPENED", "PLAYER_CONTROL_GAINED" }) do pcall(ev.RegisterEvent, ev, e) end
+ns.PerfFrame("Flight", ev)
 ev:SetScript("OnEvent", function(_, e)
   if e == "PLAYER_CONTROL_GAINED" then
     if flight and flight.airborne and not OnTaxi() then Finish() end

@@ -163,6 +163,7 @@ local ev = CreateFrame("Frame")
 for _, e in ipairs({ "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB", "PLAYER_REGEN_ENABLED", "CURSOR_CHANGED" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
+ns.PerfFrame("SpellRanks", ev)
 ev:SetScript("OnEvent", function(_, event)
   if not ns.db then return end
   if event == "PLAYER_REGEN_ENABLED" or event == "CURSOR_CHANGED" then TryPending() else Queue() end

@@ -44,6 +44,7 @@ end
 
 local tagEv = CreateFrame("Frame")
 pcall(tagEv.RegisterEvent, tagEv, "QUEST_DATA_LOAD_RESULT")
+ns.PerfFrame("QuestTags", tagEv)
 tagEv:SetScript("OnEvent", function(_, _, id, ok)
   if id and ok and tagCache[id] == nil then tagTried[id] = nil; if ns.QueueRefresh then ns.QueueRefresh() end end
 end)
@@ -395,6 +396,7 @@ end
 
 local paceEv = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_XP_UPDATE" }) do pcall(paceEv.RegisterEvent, paceEv, e) end
+ns.PerfFrame("Pace", paceEv)
 paceEv:SetScript("OnEvent", function(_, e)
   if e == "PLAYER_LOGIN" then PaceReset()
   else

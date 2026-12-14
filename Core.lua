@@ -41,12 +41,21 @@ function ns.Invalidate() ns.gen = ns.gen + 1 end
 local SAFETY = 5
 function ns.MemoKey() return ns.gen .. ":" .. math.floor((GetTime and GetTime() or 0) / SAFETY) end
 
-local listeners = {}
-function ns.On(name, fn) listeners[name] = listeners[name] or {}; table.insert(listeners[name], fn) end
+local listeners, where = {}, {}
+function ns.On(name, fn)
+  listeners[name] = listeners[name] or {}
+  table.insert(listeners[name], fn)
+  -- Where it was registered (file:line), for /cguide perf.
+  local st = debugstack and debugstack(2, 1, 0)
+  where[fn] = st and st:match("AddOns[/\\][^/\\]+[/\\](.-:%d+)") or "?"
+end
 function ns.Fire(name, ...)
   if name == "Refresh" or name == "SettingsChanged" then ns.Invalidate() end
+  local prof = ns.perfState and ns.perfState.on
   for _, fn in ipairs(listeners[name] or {}) do
-    local ok, err = pcall(fn, ...)
+    local ok, err
+    if prof then ok, err = pcall(ns.PerfCall, name .. " > " .. (where[fn] or "?"), fn, ...)
+    else ok, err = pcall(fn, ...) end
     if not ok then geterrorhandler()(err) end
   end
 end
@@ -799,7 +808,10 @@ local refreshPending = false
 local function QueueRefresh()
   if refreshPending then return end
   refreshPending = true
-  C_Timer.After(0.2, function() refreshPending = false; ns.Fire("Refresh") end)
+  C_Timer.After(0.2, function()
+    refreshPending = false
+    ns.PerfCall("Refresh (all)", ns.Fire, "Refresh")
+  end)
 end
 ns.QueueRefresh = QueueRefresh
 
@@ -807,7 +819,7 @@ local scanPending, lastSig = false, nil
 local function QueueLogScan()
   if scanPending then return end
   scanPending = true
-  C_Timer.After(0.25, function()
+  C_Timer.After(0.25, ns.PerfWrap("quest log scan", function()
     scanPending = false
     local gen = ns.gen
     ScanQuestLog()
@@ -818,9 +830,10 @@ local function QueueLogScan()
       lastSig = sig
       QueueRefresh()
     end
-  end)
+  end))
 end
 
+ns.PerfFrame("Core", events)
 events:SetScript("OnEvent", function(_, event, ...)
   if event == "ADDON_LOADED" then
     local name = ...
@@ -975,6 +988,8 @@ SlashCmdList.COFFEYGUIDE = function(msg)
   elseif msg == "welcome" then ns.Fire("ShowWelcome", true)
   elseif msg == "compact" then ns.Fire("ToggleCompact")
   elseif msg == "lock" or msg == "unlock" then ns.ToggleLock(msg == "lock")
+  elseif msg == "perf stop" then ns.PerfStop()
+  elseif msg == "perf" or msg:match("^perf %d+$") then ns.PerfStart(msg:match("%d+"))
   elseif msg == "check" then ns.CheckCurrent()
   elseif msg == "pace" then
     local step = ns.route[ns.CurrentIndex()]
