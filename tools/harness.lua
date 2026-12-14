@@ -697,7 +697,34 @@ ns.MarkSub(gStep, gRow, false)
 assert(not (ns.char.skipQuest or {})[gid], "unticking a row of a skipped quest takes the skip back")
 ns.char.plan[gStep.id] = nil; ns.char.skipQuest = nil; questLog = {}; fire("QUEST_LOG_UPDATE")
 ns.db.groupTags = false; assert(ns.QuestTag(gid) == nil, "tags can be turned off"); ns.db.groupTags = true
-print("tags: elite, group size, dungeon and skip-quest work")
+-- An ordinary quest (the client gives no tag, loaded or not) is asked about once: no request,
+-- load, refresh, request loop. (In game that loop refreshed 5 times a second.)
+do
+  local requests, refreshes, loaded = 0, 0, {}
+  local perQuest = {}
+  C_QuestLog.RequestLoadQuestByID = function(id)
+    requests = requests + 1; perQuest[id] = (perQuest[id] or 0) + 1; loaded[#loaded + 1] = id
+  end
+  ns.On("Refresh", function() refreshes = refreshes + 1 end)
+  T = T + 31
+  assert(ns.QuestTag(66601) == nil, "no tag yet")
+  for _ = 1, 5 do
+    local batch = loaded; loaded = {}
+    for _, id in ipairs(batch) do fire("QUEST_DATA_LOAD_RESULT", id, true) end
+    ns.Fire("Refresh"); ns.QuestTag(66601)
+  end
+  for id, n in pairs(perQuest) do assert(n == 1, ("quest %d asked about %d times"):format(id, n)) end
+  T = T + 31; ns.QuestTag(66601)
+  assert(perQuest[66601] == 1, "and never again: loaded with no tag means none")
+  -- A tag that turns up after loading is used, and refreshes once.
+  local before = refreshes
+  ns.QuestTag(66602)
+  TAGS[66602] = { tagID = 81 }
+  fire("QUEST_DATA_LOAD_RESULT", 66602, true)
+  assert(ns.QuestTag(66602) == "Dungeon" and refreshes == before + 1, "a tag that loads: one refresh")
+  C_QuestLog.RequestLoadQuestByID = nil
+end
+print("tags: elite, group size, dungeon and skip-quest work; untagged quests asked about once")
 
 -- Quest log cleanup and overflow warning.
 local cur = ns.route[ns.CurrentIndex()]

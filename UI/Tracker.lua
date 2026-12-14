@@ -1091,7 +1091,7 @@ local function Refresh()
   p.level = UnitLevel("player")
   HideAll()
 
-  local cur = ns.CurrentIndex()
+  local cur = ns.PerfCall("tracker: current step (all plans)", ns.CurrentIndex)
   local idx = ns.ViewIndex()
   local step = ns.route[idx]
   local compact = IsCompact()
@@ -1124,8 +1124,8 @@ local function Refresh()
   end
   if ns.StepState(step) == "done" then zf = 1 end
 
-  local c = NowContent(step, idx, cur)
-  local banner = BannerContent()
+  local c = ns.PerfCall("tracker: NOW card", NowContent, step, idx, cur)
+  local banner = ns.PerfCall("tracker: jump suggestion", BannerContent)
 
   -- Watermark in NOW: the look's emblem (ornate) or the class spell icon (simple).
   local look = ns.Theme.Current()
@@ -1173,7 +1173,7 @@ local function Refresh()
   frame.band:Show()
 
   local y = math.max(top + 34, top + frame.title:GetStringHeight() + 2 + frame.band:GetStringHeight() + 4)
-  local paceText = idx == cur and ns.PaceText and ns.PaceText(step)
+  local paceText = idx == cur and ns.PaceText and ns.PerfCall("tracker: pace", ns.PaceText, step)
   if paceText then
     frame.pace:ClearAllPoints(); frame.pace:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
     frame.pace:SetText(paceText)
@@ -1257,11 +1257,11 @@ local function Refresh()
   end
   now:ClearAllPoints(); now:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -y)
   now:Show()
-  if ns.QuestItemButton then ns.QuestItemButton(c.item, now, -8, 8) end
+  if ns.QuestItemButton then ns.PerfCall("tracker: item button", ns.QuestItemButton, c.item, now, -8, 8) end
   y = y + nowH + 8
 
   -- THEN.
-  local rows = ThenRows(step, c, 2)
+  local rows = ns.PerfCall("tracker: THEN rows", ThenRows, step, c, 2)
   local checklist = (not c.s) and c.quests and #c.quests > 0 and c.quests or nil
   if #rows > 0 or checklist then
     frame.thenLabel:SetText("|cff808080" .. (c.near and "THEN, BACK ON THE PLAN" or "THEN") .. "|r")
@@ -1308,7 +1308,7 @@ local function Refresh()
   end
 
   -- One heads-up (the banner above NOW takes the slot when it shows).
-  local hu = not banner and HeadsUp(step)
+  local hu = not banner and ns.PerfCall("tracker: heads-up", HeadsUp, step)
   if hu then
     local h = frame.heads
     h.icon:SetTexture(hu.icon)
