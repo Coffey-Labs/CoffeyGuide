@@ -14,7 +14,7 @@ local function Now() return GetTime and GetTime() or 0 end
 -- data is cached; a quest in the log also has a suggested group size. A lookup that comes back
 -- empty is retried after a while, since quest data arrives from the server on demand.
 local TAG_ELITE, TAG_RAID, TAG_DUNGEON = 1, 62, 81
-local tagCache, tagName, tagTried = {}, {}, {}
+local tagCache, tagName, tagTried, requested = {}, {}, {}, {}
 
 local function ClientTag(id)
   local c = tagCache[id]
@@ -37,15 +37,30 @@ local function ClientTag(id)
   else
     tagTried[id] = Now()
     -- Quest data comes from the server on demand: ask for it (QUEST_DATA_LOAD_RESULT says when).
-    if tagCache[id] == nil and C_QuestLog and C_QuestLog.RequestLoadQuestByID then pcall(C_QuestLog.RequestLoadQuestByID, id) end
+    if tagCache[id] == nil and not requested[id] and C_QuestLog and C_QuestLog.RequestLoadQuestByID then
+      requested[id] = true -- once per session; the answer settles it
+      pcall(C_QuestLog.RequestLoadQuestByID, id)
+    end
   end
   return tag
 end
 
 local tagEv = CreateFrame("Frame")
 pcall(tagEv.RegisterEvent, tagEv, "QUEST_DATA_LOAD_RESULT")
+ns.PerfFrame("QuestTags", tagEv)
+-- The quest's data is here: look once more. No tag now means an ordinary quest, for good (the
+-- client says nothing for those, loaded or not, so asking again would loop: ask, load, refresh,
+-- ask). Only a tag that turned up is worth a refresh.
 tagEv:SetScript("OnEvent", function(_, _, id, ok)
-  if id and ok and tagCache[id] == nil then tagTried[id] = nil; if ns.QueueRefresh then ns.QueueRefresh() end end
+  if not (id and tagCache[id] == nil and tagTried[id]) then return end
+  if not ok then tagCache[id] = false; return end
+  tagTried[id] = nil
+  local tag = ClientTag(id)
+  if tag then
+    if ns.QueueRefresh then ns.QueueRefresh() end
+  else
+    tagCache[id] = false
+  end
 end)
 
 -- "Elite", "Group 3", "Dungeon" or "Raid" (and the group size), or nil for an ordinary quest.
@@ -395,6 +410,7 @@ end
 
 local paceEv = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_XP_UPDATE" }) do pcall(paceEv.RegisterEvent, paceEv, e) end
+ns.PerfFrame("Pace", paceEv)
 paceEv:SetScript("OnEvent", function(_, e)
   if e == "PLAYER_LOGIN" then PaceReset()
   else

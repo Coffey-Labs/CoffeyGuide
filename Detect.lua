@@ -231,6 +231,7 @@ end
 ---------------------------------------------------------------------------
 local ev = CreateFrame("Frame")
 pcall(ev.RegisterEvent, ev, "ZONE_CHANGED_NEW_AREA")
+ns.PerfFrame("Detect", ev)
 ev:SetScript("OnEvent", function()
   D.Invalidate()
   if ns.char and ns.QueueRefresh then ns.QueueRefresh() end

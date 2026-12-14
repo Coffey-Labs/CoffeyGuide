@@ -4,7 +4,7 @@ local Print = ns.Print
 
 local DEFAULTS = {
   arrow = true, pins = true, autoWaypoint = true, toasts = true, lock = false, scale = 1.0,
-  autoSkip = true, useTomTom = true, showOptional = true, talentGlow = true,
+  autoSkip = true, showOptional = true, talentGlow = true,
   gearAdvisor = true, rewardHints = true,
   autoAccept = false, autoTurnIn = false, sellGreys = false, autoRepair = false,
   minimap = { hide = false },
@@ -17,6 +17,9 @@ local DEFAULTS = {
   -- flight times.
   itemButton = true, groupTags = true, logWarn = true, showPace = true, dungeonPrep = true,
   partySync = true, flightTimes = true,
+  -- 3.7.0: the guide's own arrow (no TomTom), quest list, quest pins and mob tooltips (no Questie).
+  arrowDock = true, questList = true, questListDocked = false, questPins = true, mobTooltips = true, questSpawns = true, rankUp = true,
+  hideQuestWatch = true,
 }
 
 ns.player = {}
@@ -30,17 +33,29 @@ ns.profs = {}
 -- Step and plan state is worked out many times per refresh (progress bar, current step,
 -- next-step preview, suggestions, the Route tab). It is cached per "generation": anything
 -- that can change it calls ns.Invalidate(), and every Refresh starts a new generation. The
--- cache is also keyed on the frame time, so a missed Invalidate can never outlive a frame.
+-- cache also expires every few seconds, so a missed Invalidate can't leave it stale for long.
+-- (It used to expire every frame, which made every timer and tooltip that asks for the current
+-- step recompute every plan on the route.)
 ns.gen = 0
 function ns.Invalidate() ns.gen = ns.gen + 1 end
-function ns.MemoKey() return ns.gen .. ":" .. tostring(GetTime and GetTime() or 0) end
+local SAFETY = 5
+function ns.MemoKey() return ns.gen .. ":" .. math.floor((GetTime and GetTime() or 0) / SAFETY) end
 
-local listeners = {}
-function ns.On(name, fn) listeners[name] = listeners[name] or {}; table.insert(listeners[name], fn) end
+local listeners, where = {}, {}
+function ns.On(name, fn)
+  listeners[name] = listeners[name] or {}
+  table.insert(listeners[name], fn)
+  -- Where it was registered (file:line), for /cguide perf.
+  local st = debugstack and debugstack(2, 1, 0)
+  where[fn] = st and st:match("AddOns[/\\][^/\\]+[/\\](.-:%d+)") or "?"
+end
 function ns.Fire(name, ...)
   if name == "Refresh" or name == "SettingsChanged" then ns.Invalidate() end
+  local prof = ns.perfState and ns.perfState.on
   for _, fn in ipairs(listeners[name] or {}) do
-    local ok, err = pcall(fn, ...)
+    local ok, err
+    if prof then ok, err = pcall(ns.PerfCall, name .. " > " .. (where[fn] or "?"), fn, ...)
+    else ok, err = pcall(fn, ...) end
     if not ok then geterrorhandler()(err) end
   end
 end
@@ -354,7 +369,8 @@ end
 function ns.StillOpen()
   local out = {}
   for i, step in ipairs(ns.route) do
-    if ns.StepState(step) == "behind" then out[#out + 1] = i end
+    -- Only class quest and mount steps can be "behind": don't work out every other step.
+    if (step.kind == "class" or step.kind == "mount") and ns.StepState(step) == "behind" then out[#out + 1] = i end
   end
   return out
 end
@@ -368,29 +384,49 @@ function ns.TipsForLevel(level)
   return out
 end
 
+-- Every quest log entry, on clients with the old global functions or only C_QuestLog (WoW
+-- Forever). { index, title, header, id, level, group, complete = true|false, failed }.
+function ns.QuestLogEntries()
+  local list = {}
+  local Q = C_QuestLog
+  if GetNumQuestLogEntries and GetQuestLogTitle then
+    for i = 1, GetNumQuestLogEntries() or 0 do
+      local t, lvl, grp, h, _, comp, _, qid = GetQuestLogTitle(i)
+      if t then
+        list[#list + 1] = { index = i, title = t, header = h and true or false, id = qid,
+          level = tonumber(lvl), group = tonumber(grp), complete = (comp == 1 or comp == true), failed = (comp == -1) }
+      end
+    end
+  elseif Q and Q.GetNumQuestLogEntries and Q.GetInfo then
+    for i = 1, (Q.GetNumQuestLogEntries()) or 0 do
+      local info = Q.GetInfo(i)
+      if info and info.title and not info.isHidden then
+        local id = info.questID
+        if id == 0 then id = nil end
+        local comp = info.isComplete
+        if comp == nil and id and not info.isHeader then
+          comp = (Q.IsComplete and Q.IsComplete(id)) or (Q.ReadyForTurnIn and Q.ReadyForTurnIn(id)) or false
+        end
+        list[#list + 1] = { index = i, title = info.title, header = info.isHeader and true or false, id = id,
+          level = tonumber(info.level), group = tonumber(info.suggestedGroup),
+          complete = (comp == 1 or comp == true), failed = (comp == -1) or (id and not info.isHeader and Q.IsFailed and Q.IsFailed(id)) or false }
+      end
+    end
+  end
+  return list
+end
+
 local function ScanQuestLog()
   ns.Invalidate()
   wipe(ns.activeQuests); wipe(ns.logIDs); wipe(ns.logInfo)
   ns.logCount = 0
-  local num = (GetNumQuestLogEntries and GetNumQuestLogEntries())
-           or (C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetNumQuestLogEntries()) or 0
-  for i = 1, num do
-    local title, isHeader, id, level, group
-    if GetQuestLogTitle then
-      local t, lvl, grp, h, _, _, _, qid = GetQuestLogTitle(i)
-      title, isHeader, id, level, group = t, h, qid, lvl, grp
-    elseif C_QuestLog and C_QuestLog.GetInfo then
-      local info = C_QuestLog.GetInfo(i)
-      if info then
-        title, isHeader, id, level, group = info.title, info.isHeader, info.questID, info.level, info.suggestedGroup
-      end
-    end
-    if title and not isHeader then
+  for _, e in ipairs(ns.QuestLogEntries()) do
+    if not e.header then
       ns.logCount = ns.logCount + 1
-      ns.activeQuests[title] = true
-      if id then
-        ns.logIDs[id] = title
-        ns.logInfo[id] = { index = i, level = tonumber(level), group = tonumber(group) }
+      ns.activeQuests[e.title] = true
+      if e.id then
+        ns.logIDs[e.id] = e.title
+        ns.logInfo[e.id] = { index = e.index, level = e.level, group = e.group }
       end
     end
   end
@@ -755,14 +791,50 @@ end
 pcall(events.RegisterEvent, events, "PLAYER_TALENT_UPDATE")
 pcall(events.RegisterEvent, events, "SPELLS_CHANGED")
 
+-- What in the quest log the guide cares about: quests, whether each is complete, objective counts.
+local function LogSignature()
+  local ids = {}
+  for id in pairs(ns.logIDs) do ids[#ids + 1] = id end
+  table.sort(ids)
+  local parts = { tostring(ns.logCount or 0) }
+  for _, id in ipairs(ids) do
+    local p = id .. (ns.logComplete[id] and "c" or "")
+    for _, o in ipairs(ns.logObjectives[id] or {}) do p = p .. "," .. tostring(o.have) .. (o.done and "d" or "") end
+    parts[#parts + 1] = p
+  end
+  return table.concat(parts, ";")
+end
+
 local refreshPending = false
 local function QueueRefresh()
   if refreshPending then return end
   refreshPending = true
-  C_Timer.After(0.2, function() refreshPending = false; ns.Fire("Refresh") end)
+  C_Timer.After(0.2, function()
+    refreshPending = false
+    ns.PerfCall("Refresh (all)", ns.Fire, "Refresh")
+  end)
 end
 ns.QueueRefresh = QueueRefresh
 
+local scanPending, lastSig = false, nil
+local function QueueLogScan()
+  if scanPending then return end
+  scanPending = true
+  C_Timer.After(0.25, ns.PerfWrap("quest log scan", function()
+    scanPending = false
+    local gen = ns.gen
+    ScanQuestLog()
+    local sig = LogSignature()
+    if sig == lastSig then
+      ns.gen = gen -- nothing changed: what was worked out still holds
+    else
+      lastSig = sig
+      QueueRefresh()
+    end
+  end))
+end
+
+ns.PerfFrame("Core", events)
 events:SetScript("OnEvent", function(_, event, ...)
   if event == "ADDON_LOADED" then
     local name = ...
@@ -823,9 +895,14 @@ events:SetScript("OnEvent", function(_, event, ...)
     ns.Fire("LevelUp", level, before)
     ns.Fire("Refresh")
 
-  elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED" then
+  elseif event == "QUEST_ACCEPTED" then
     ScanQuestLog()
     QueueRefresh()
+
+  elseif event == "QUEST_LOG_UPDATE" then
+    -- The client sends these in bursts and often with nothing changed: read the log once per
+    -- burst, and only refresh when quests, completion or objective counts actually changed.
+    QueueLogScan()
 
   elseif event == "QUEST_TURNED_IN" then
     local id = ...
@@ -889,7 +966,8 @@ end
 ---------------------------------------------------------------------------
 SLASH_COFFEYGUIDE1, SLASH_COFFEYGUIDE2 = "/cguide", "/coffeyguide"
 SlashCmdList.COFFEYGUIDE = function(msg)
-  msg = ns.Trim((msg or ""):lower())
+  local raw = ns.Trim(msg or "")
+  msg = raw:lower()
   local tabs = { guide = "route", route = "route", quests = "questlog", log = "questlog", talents = "talents", talent = "talents", spec = "spec",
                  gear = "gear", bis = "gear", prof = "professions", profs = "professions", professions = "professions",
                  gold = "extras", extras = "extras", dungeons = "dungeons", settings = "settings", options = "settings" }
@@ -900,7 +978,9 @@ SlashCmdList.COFFEYGUIDE = function(msg)
   elseif msg == "next" then ns.SetView(ns.ViewIndex() + 1)
   elseif msg == "prev" then ns.SetView(ns.ViewIndex() - 1)
   elseif msg == "sync" then ns.SyncHistory(true)
-  elseif msg == "wp" or msg == "way" then ns.Fire("SetWaypoints", ns.route[ns.ViewIndex()], true)
+  elseif msg == "wp" or msg == "way" then ns.Fire("WaypointCurrent", true)
+  elseif msg:match("^way%s") then ns.Waypoints.Way((raw:gsub("^%a+%s*", "")))
+  elseif msg == "list" or msg == "questlist" then ns.Fire("ToggleQuestList")
   elseif msg == "reset" then
     ns.ResetProgress()
   elseif msg == "resetpos" then
@@ -908,6 +988,9 @@ SlashCmdList.COFFEYGUIDE = function(msg)
   elseif msg == "talentdebug" then ns.TalentDebug()
   elseif msg == "welcome" then ns.Fire("ShowWelcome", true)
   elseif msg == "compact" then ns.Fire("ToggleCompact")
+  elseif msg == "lock" or msg == "unlock" then ns.ToggleLock(msg == "lock")
+  elseif msg == "perf stop" then ns.PerfStop()
+  elseif msg == "perf" or msg:match("^perf %d+$") then ns.PerfStart(msg:match("%d+"))
   elseif msg == "check" then ns.CheckCurrent()
   elseif msg == "pace" then
     local step = ns.route[ns.CurrentIndex()]
@@ -920,7 +1003,7 @@ SlashCmdList.COFFEYGUIDE = function(msg)
     Print("Coffey's Leveling Guide is free. To support Coffey Labs: " .. ns.SUPPORT); ns.ShowLink(ns.SUPPORT)
   else
     Print("/cguide - show/hide tracker   /cguide guide | talents | spec | gear | prof | quests | gold | dungeons | settings")
-    Print("/cguide next | prev | check | compact   /cguide wp - waypoints for this step   /cguide pace   /cguide sync   /cguide welcome")
+    Print("/cguide next | prev | check | compact | list | lock | unlock   /cguide wp - arrow to this objective   /cguide way x y [note]   /cguide pace   /cguide sync   /cguide welcome")
     Print("/cguide reset   /cguide resetpos   /cguide talentdebug   /cguide support")
   end
 end

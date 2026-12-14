@@ -8,7 +8,7 @@ local P = { race = arg[3] or "Undead", raceFile = arg[4] or "Scourge", class = a
 local function mock(name)
   local o = { _name = name, _shown = true, _text = "", _w = 300 }
   local creators = { CreateTexture = 1, CreateFontString = 1, CreateAnimationGroup = 1, CreateAnimation = 1,
-                     GetFontString = 1, GetParent = 1 }
+                     GetFontString = 1 }
   return setmetatable(o, { __index = function(t, k)
     if creators[k] then return function() return mock(k) end end
     if k == "GetStringHeight" then return function() return 12 end end
@@ -16,6 +16,15 @@ local function mock(name)
     if k == "GetWidth" then return function(self) return self._w end end
     if k == "SetWidth" then return function(self, w) self._w = w end end
     if k == "GetHeight" then return function() return 20 end end
+    if k == "GetEffectiveScale" then return function() return 1 end end
+    if k == "GetLeft" then return function() return 900 end end
+    if k == "GetRight" then return function() return 1240 end end
+    if k == "GetTop" then return function() return 700 end end
+    if k == "GetCenter" then return function() return 1070, 500 end end
+    if k == "GetParent" then return function(self) return rawget(self, "_parent") or UIParent end end
+    if k == "SetParent" then return function(self, p) rawset(self, "_parent", p) end end
+    if k == "IsVisible" then return function(self) return self._shown end end
+    if k == "NumLines" then return function() return 0 end end
     if k == "GetText" then return function(self) return self._text end end
     if k == "SetText" then return function(self, v) self._text = v end end
     if k == "GetPoint" then return function() return "CENTER", nil, "CENTER", 0, 0 end end
@@ -35,8 +44,9 @@ local function mock(name)
 end
 
 local allFrames = {}
-function CreateFrame(_, name)
+function CreateFrame(_, name, parent)
   local f = mock(name)
+  rawset(f, "_parent", parent)
   allFrames[#allFrames + 1] = f
   if name then _G[name] = f end
   return f
@@ -54,6 +64,10 @@ function hooksecurefunc(a, b, c)
   if type(a) == "string" and type(_G[a]) == "function" then
     local orig, post = _G[a], b
     _G[a] = function(...) local r = { orig(...) }; post(...); return unpack(r) end
+  elseif type(a) == "table" and type(b) == "string" and rawget(a, "_name") ~= nil then
+    -- A mock frame's method: wrap it on the frame itself.
+    local orig, post = a[b], c
+    rawset(a, b, function(...) local r = { orig(...) }; post(...); return unpack(r) end)
   end
 end
 function TakeTaxiNode() end
@@ -104,7 +118,25 @@ local HBD_MOCK = setmetatable({
     return a, math.sqrt(ex * ex + sy * sy)
   end,
 }, { __index = function() return function() end end })
-LibStub = setmetatable({}, { __call = function(_, name) if name == "HereBeDragons-2.0" then return HBD_MOCK end end })
+-- HereBeDragons-Pins stand-in: records what's on the maps in PIN_LOG.
+PIN_LOG = { world = {}, mini = {} }
+local function dropOwner(list, owner)
+  for i = #list, 1, -1 do if list[i].owner == owner then table.remove(list, i) end end
+end
+local PINS_MOCK = setmetatable({
+  AddWorldMapIconMap = function(_, owner, icon, map, x, y, flag)
+    PIN_LOG.world[#PIN_LOG.world + 1] = { owner = owner, icon = icon, map = map, x = x, y = y, flag = flag }
+  end,
+  AddMinimapIconMap = function(_, owner, icon, map, x, y)
+    PIN_LOG.mini[#PIN_LOG.mini + 1] = { owner = owner, icon = icon, map = map, x = x, y = y }
+  end,
+  RemoveAllWorldMapIcons = function(_, owner) dropOwner(PIN_LOG.world, owner) end,
+  RemoveAllMinimapIcons = function(_, owner) dropOwner(PIN_LOG.mini, owner) end,
+}, { __index = function() return function() end end })
+LibStub = setmetatable({}, { __call = function(_, name)
+  if name == "HereBeDragons-2.0" then return HBD_MOCK end
+  if name == "HereBeDragons-Pins-2.0" then return PINS_MOCK end
+end })
 
 function UnitRace() return P.race, P.raceFile, 5 end
 function UnitClass() return P.class:sub(1, 1) .. P.class:sub(2):lower(), P.class, 2 end
@@ -122,6 +154,20 @@ C_QuestLog = { IsQuestFlaggedCompleted = function(id) return completed[id] or fa
   GetAllCompletedQuestIDs = function() local t = {} for id in pairs(completed) do t[#t+1] = id end return t end,
   GetTitleForQuestID = function(id) return QNAMES[id] end }
 QNAMES = {}
+
+-- QUEST_API=c: WoW Forever style, only C_QuestLog (no GetNumQuestLogEntries / GetQuestLogTitle).
+if os.getenv("QUEST_API") == "c" then
+  GetNumQuestLogEntries, GetQuestLogTitle = nil, nil
+  C_QuestLog.GetNumQuestLogEntries = function() return #questLog, #questLog end
+  C_QuestLog.GetInfo = function(i)
+    local q = questLog[i]
+    return q and { title = q[1], questID = q[2], level = q[4] or 1, suggestedGroup = q[5], isHeader = false, questLogIndex = i }
+  end
+  C_QuestLog.IsComplete = function(id)
+    for _, q in ipairs(questLog) do if q[2] == id then return q[3] and true or false end end
+    return false
+  end
+end
 
 -- Talent trees built from the class's builds so names resolve.
 local env = { ns = nil }
@@ -651,7 +697,34 @@ ns.MarkSub(gStep, gRow, false)
 assert(not (ns.char.skipQuest or {})[gid], "unticking a row of a skipped quest takes the skip back")
 ns.char.plan[gStep.id] = nil; ns.char.skipQuest = nil; questLog = {}; fire("QUEST_LOG_UPDATE")
 ns.db.groupTags = false; assert(ns.QuestTag(gid) == nil, "tags can be turned off"); ns.db.groupTags = true
-print("tags: elite, group size, dungeon and skip-quest work")
+-- An ordinary quest (the client gives no tag, loaded or not) is asked about once: no request,
+-- load, refresh, request loop. (In game that loop refreshed 5 times a second.)
+do
+  local requests, refreshes, loaded = 0, 0, {}
+  local perQuest = {}
+  C_QuestLog.RequestLoadQuestByID = function(id)
+    requests = requests + 1; perQuest[id] = (perQuest[id] or 0) + 1; loaded[#loaded + 1] = id
+  end
+  ns.On("Refresh", function() refreshes = refreshes + 1 end)
+  T = T + 31
+  assert(ns.QuestTag(66601) == nil, "no tag yet")
+  for _ = 1, 5 do
+    local batch = loaded; loaded = {}
+    for _, id in ipairs(batch) do fire("QUEST_DATA_LOAD_RESULT", id, true) end
+    ns.Fire("Refresh"); ns.QuestTag(66601)
+  end
+  for id, n in pairs(perQuest) do assert(n == 1, ("quest %d asked about %d times"):format(id, n)) end
+  T = T + 31; ns.QuestTag(66601)
+  assert(perQuest[66601] == 1, "and never again: loaded with no tag means none")
+  -- A tag that turns up after loading is used, and refreshes once.
+  local before = refreshes
+  ns.QuestTag(66602)
+  TAGS[66602] = { tagID = 81 }
+  fire("QUEST_DATA_LOAD_RESULT", 66602, true)
+  assert(ns.QuestTag(66602) == "Dungeon" and refreshes == before + 1, "a tag that loads: one refresh")
+  C_QuestLog.RequestLoadQuestByID = nil
+end
+print("tags: elite, group size, dungeon and skip-quest work; untagged quests asked about once")
 
 -- Quest log cleanup and overflow warning.
 local cur = ns.route[ns.CurrentIndex()]
@@ -936,6 +1009,7 @@ local TIPS = {
   ["item:3003"] = { { leftText = "Cap", leftColor = WHITE }, { leftText = "Head", leftColor = WHITE, rightText = "Cloth", rightColor = WHITE } },
   ["item:3004"] = { { leftText = "Cap", leftColor = WHITE }, { leftText = "Requires Level 99", leftColor = RED }, { leftText = "Durability 0 / 40", leftColor = RED } },
 }
+
 C_TooltipInfo = { GetHyperlink = function(l) return TIPS[l] and { lines = TIPS[l] } or { lines = { { leftText = "x" }, { leftText = "y" } } } end }
 assert(not ns.Gear.Usable("item:3002"), "an item for another class isn't usable")
 assert(ns.Gear.Usable("item:3003"), "a plain cloth cap is")
@@ -952,6 +1026,311 @@ local pop = _G.CoffeyGuideUpgrade
 assert(not (pop and pop._shown and (pop.title._text or ""):find("3002")), "no equip popup for an item you can't use")
 C_TooltipInfo = nil
 print("gear: class-only and off-hand items are left out of upgrades")
+
+---------------------------------------------------------------- 3.7.0: our own arrow, quest list, pins
+assert(TomTom == nil and Questie == nil and QuestieLoader == nil, "tested with neither TomTom nor Questie")
+completed = {}; ns.completed = {}; wipe(ns.completedNames); questLog = {}; OBJECTIVES = {}; fire("QUEST_LOG_UPDATE")
+SlashCmdList.COFFEYGUIDE("reset"); ns.SetView(nil)
+local arrowF, trackerF = _G.CoffeyGuideArrow, _G.CoffeyGuideTracker
+assert(arrowF, "the guide's own arrow exists")
+-- Its colors are the look the tracker wears (any style), gold with the gold accent.
+local look = ns.Theme.Look(P.class, (ns.Theme.CurrentTab()), P.faction)
+assert(look and ns.Waypoints.Colors() == look.c, "the arrow wears the tracker theme's colors")
+ns.db.accentGold = true; assert(ns.Waypoints.Colors() ~= look.c, "gold accent: a gold arrow"); ns.db.accentGold = false
+-- Docked beside the tracker, floats on right-click.
+ns.Fire("Refresh")
+assert(arrowF:GetParent() == trackerF, "docked: a child of the tracker")
+arrowF._scripts.OnClick(arrowF, "RightButton")
+assert(ns.db.arrowDock == false and arrowF:GetParent() == UIParent, "right-click: it floats")
+arrowF._scripts.OnClick(arrowF, "RightButton")
+assert(ns.db.arrowDock == true and arrowF:GetParent() == trackerF, "right-click again: docked")
+trackerF:Hide(); ns.Waypoints.Place()
+assert(arrowF:GetParent() == trackerF, "docked: it stays with the tracker, so it hides with it")
+trackerF:Show(); ns.Waypoints.Place()
+-- Pointing: distance while walking, Arrived on the spot.
+local t0 = ns.Waypoints.Target()
+if t0 then
+  GetPlayerFacing = function() return 0 end
+  PLAYER_POS = { t0.map, t0.x, t0.y + 0.2 }
+  arrowF._scripts.OnUpdate(arrowF, 0.05)
+  assert(arrowF.dist._text:find("200 yd"), "arrow distance: " .. tostring(arrowF.dist._text))
+  PLAYER_POS = { t0.map, t0.x, t0.y + 0.15 }; arrowF._scripts.OnUpdate(arrowF, 1)
+  PLAYER_POS = { t0.map, t0.x, t0.y + 0.10 }; arrowF._scripts.OnUpdate(arrowF, 1)
+  assert(arrowF.dist._text:find("100 yd") and arrowF.dist._text:find(":"), "walking toward it: an ETA: " .. arrowF.dist._text)
+  PLAYER_POS = { t0.map, t0.x, t0.y + 0.002 }; arrowF._scripts.OnUpdate(arrowF, 0.05)
+  assert(arrowF.dist._text:find("Arrived") or ns.Waypoints.Target() ~= t0, "on the spot: arrived (or on to the next point)")
+  print("arrow: " .. P.class .. " theme, docked, 200 yd -> ETA -> Arrived")
+end
+-- /way sets an arrow anywhere; the guide doesn't take it back until its objective changes.
+PLAYER_POS = { 1411, 0.5, 0.5 }
+assert(SlashCmdList.COFFEYGUIDEWAY, "/way is ours when nothing else claims it")
+SlashCmdList.COFFEYGUIDEWAY("52.1 43.8 Test spot")
+local wt = ns.Waypoints.Target()
+assert(wt and wt.label == "Test spot" and wt.map == 1411 and math.abs(wt.x - 0.521) < 1e-6, "/way x y note")
+ns.Fire("Refresh"); questLog = {}; fire("QUEST_LOG_UPDATE")
+assert(ns.Waypoints.Target() and ns.Waypoints.Target().label == "Test spot", "a waypoint you set stays across refreshes")
+ns.db.pins = not ns.db.pins; ns.Fire("SettingsChanged"); ns.db.pins = not ns.db.pins
+assert(ns.Waypoints.Target() and ns.Waypoints.Target().label == "Test spot", "a settings change keeps a waypoint you set")
+-- Reaching it: after a moment the arrow goes back to the guide's objective.
+GetPlayerFacing = function() return 0 end
+PLAYER_POS = { 1411, 0.521, 0.438 }
+arrowF._scripts.OnUpdate(arrowF, 0.05); arrowF._scripts.OnUpdate(arrowF, 4)
+assert(not (ns.Waypoints.Target() and ns.Waypoints.Target().label == "Test spot"), "a /way point clears once you're there")
+PLAYER_POS = { 1411, 0.5, 0.5 }
+SlashCmdList.COFFEYGUIDEWAY("52.1 43.8 Test spot")
+SlashCmdList.COFFEYGUIDEWAY("clear")
+assert(ns.Waypoints.Target() == nil, "/way clear")
+assert(not ns.Waypoints.Way("north please"), "/way without numbers explains itself")
+ns.Fire("WaypointCurrent", false)
+PLAYER_POS = nil
+
+-- Quest pins, mob tooltips and the quest list, from the guide's own data.
+local qStep, qRows = nil, {}
+for i = ns.CurrentIndex(), #ns.route do
+  local st = ns.route[i]
+  for _, s in ipairs(ns.PlanFor(st) or {}) do
+    if s.quest and s.quest[2] and s.wp then
+      qRows[s.quest[2]] = qRows[s.quest[2]] or {}
+      qRows[s.quest[2]][s.act] = s
+    end
+  end
+  qStep = st
+  local found
+  for id, r in pairs(qRows) do if r.turnin and (r.kill or r.collect) then found = id end end
+  if found then qRows = { id = found, rows = qRows[found] }; break end
+end
+if qRows.id then
+  local id, rows = qRows.id, qRows.rows
+  local obj = (rows.kill or rows.collect)
+  OBJECTIVES[id] = { { text = "Hexed Troll slain: 3/8", finished = false, numFulfilled = 3, numRequired = 8 } }
+  questLog = { { rows.turnin.quest[1], id } }; fire("QUEST_LOG_UPDATE")
+  local kinds = {}
+  for _, sp in ipairs(ns.QuestMap.Specs()) do if sp.id == id then kinds[sp.kind] = sp end end
+  assert(kinds.turnin and kinds.turnin.grey and not kinds.turnin.ready, "a ? for a quest in the log, grey until ready")
+  assert(kinds.area, "a ring over the objective area")
+  local ml = ns.QuestMap.MobLines("Hexed Troll")
+  assert(ml and ml[1].title == rows.turnin.quest[1] and ml[1].objectives[1].have == 3, "mob tooltip names the quest and count")
+  assert(ns.QuestMap.MobLines("Someone Else") == nil, "other mobs: nothing")
+  -- The quest list shows it with its objective; the arrow goes to the objective area.
+  local ql = _G.CoffeyGuideQuestList
+  assert(ql and ql._shown, "the quest list shows with quests in the log")
+  local seen, objLine = false, false
+  for _, ln in ipairs(ns.QuestList.Lines()) do
+    if ln.kind == "quest" and ln.id == id then seen = true end
+    if ln.kind == "obj" and ln.id == id and ln.text:find("3/8") then objLine = true end
+  end
+  assert(seen and objLine, "quest and objective count in the list")
+  local wp = ns.QuestList.Target(id)
+  assert(wp and wp[1] == obj.wp[1] and wp[2] == obj.wp[2], "unfinished: the arrow goes to the objective")
+  -- Ready: the turn-in.
+  OBJECTIVES[id] = nil; questLog = { { rows.turnin.quest[1], id, true } }; fire("QUEST_LOG_UPDATE")
+  local ready = false
+  for _, ln in ipairs(ns.QuestList.Lines()) do if ln.kind == "ready" and ln.id == id then ready = ln.text:find("Ready") ~= nil end end
+  assert(ready, "a ready quest says so in the list")
+  wp = ns.QuestList.Target(id)
+  assert(wp and wp[2] == rows.turnin.wp[2], "ready: the arrow goes to the turn-in")
+  -- An arrow you set for a quest follows it: off once the quest leaves the log.
+  ns.QuestList.Arrow(id, rows.turnin.quest[1])
+  assert(ns.Waypoints.Manual(), "the quest list's arrow is yours")
+  questLog = {}; fire("QUEST_LOG_UPDATE")
+  assert(not ns.Waypoints.Manual(), "handed in: the arrow goes back to the guide")
+  questLog = { { rows.turnin.quest[1], id, true } }; fire("QUEST_LOG_UPDATE")
+  kinds = {}
+  for _, sp in ipairs(ns.QuestMap.Specs()) do if sp.id == id then kinds[sp.kind] = sp end end
+  assert(kinds.turnin and kinds.turnin.ready and not kinds.area, "ready: a gold ?, no objective ring")
+  ns.QuestList.Lines(); ns.Fire("Refresh")
+  -- The game's own tracker (ObjectiveTrackerFrame on this client) hides while ours shows, and
+  -- comes back when ours goes.
+  if not _G.QuestWatchFrame and not _G.WatchFrame then
+    local otf = CreateFrame("Frame", "ObjectiveTrackerFrame"); otf:Show()
+    ns.QuestList.UpdateGameWatch()
+    assert(not otf._shown, "the game's objective tracker hides while our list shows"); print("game tracker hidden and restored")
+    otf:Show(); assert(not otf._shown, "and stays hidden when the game shows it again")
+    ns.db.questList = false; ns.Fire("SettingsChanged"); ns.QuestList.Refresh()
+    assert(otf._shown, "our list off: the game's tracker is back")
+    ns.db.questList = true; ns.QuestList.Refresh()
+    _G.ObjectiveTrackerFrame = nil
+  end
+  -- Spawns from QuestieDB (a stand-in through its public API): a dot per spawn, a shaded area
+  -- per group, the nearest on the minimap; the creature's ID names the objective in its tooltip.
+  local function spawnPins()
+    local dots, shadesN, mini = 0, 0, 0
+    for _, p in ipairs(PIN_LOG.world) do
+      local inf = rawget(p.icon, "info")
+      if rawget(p.icon, "isShade") == true then shadesN = shadesN + 1
+      elseif type(inf) == "table" and inf.quest == id then dots = dots + 1; assert(p.flag == 0, "spawn pins only on the zone's own map") end
+    end
+    for _, p in ipairs(PIN_LOG.mini) do
+      local inf = rawget(p.icon, "info")
+      if type(inf) == "table" and inf.quest == id then mini = mini + 1 end
+    end
+    return dots, shadesN, mini
+  end
+  local qmap = obj.wp[1]
+  OBJECTIVES[id] = { { text = "Hexed Troll slain: 3/8", finished = false, numFulfilled = 3, numRequired = 8 } }
+  questLog = { { rows.turnin.quest[1], id } }; fire("QUEST_LOG_UPDATE")
+  assert(select(1, spawnPins()) == 0, "no QuestieDB: no spawn dots")
+  -- Without it, the setting and the objective ring say why and where to get it.
+  assert(ns.Spawns.Status() == "missing" and ns.Spawns.StatusText():find("CurseForge"), "not installed: where to get it")
+  C_AddOns = { GetAddOnInfo = function(n) return n, n, "", false, "DISABLED" end, IsAddOnLoaded = function() return false end }
+  ns.Spawns._reset(); assert(ns.Spawns.Status() == "disabled" and ns.Spawns.StatusText():find("AddOns list"), "turned off: tick it")
+  C_AddOns.IsAddOnLoaded = function(n) return n == "QuestieDB" end
+  ns.Spawns._reset(); assert(ns.Spawns.Status() == "old", "loaded but no GetLibQuestieDB: too old")
+  C_AddOns = nil; ns.Spawns._reset()
+  GetLibQuestieDB = function(contract, addon)
+    assert(contract == 6 and addon == "CoffeyGuide", "asks for contract 6 by our name")
+    return {
+      Quest = { objectives = function(q) if q == id then return { { { 7001, nil, 8 } } } end end,
+                triggerEnd = function() return nil end },
+      Npc = { name = function(n) return n == 7001 and "Hexed Troll" or nil end,
+              spawns = function(n) if n == 7001 then return { [9001] = { { 40, 50 }, { 41, 51 }, { 42, 50 }, { 80, 20 }, { -1, -1 } } } end end },
+      Item = {}, Object = {},
+      Support = { Get = function(m) if m == "ZoneDB" then return { private = {
+        areaIdToUiMapId = "return { [9001] = " .. qmap .. " }", areaIdToUiMapIdOverride = "return {}" } } end end },
+    }
+  end
+  ns.Spawns._reset()
+  PLAYER_POS = { qmap, 0.41, 0.50 }
+  ns.QuestMap.Update(true)
+  local d, sh, mi = spawnPins()
+  assert(d == 4 and sh == 2, ("4 spawns as dots (no unknown spot), 2 shaded groups: %d dots, %d shades"):format(d, sh))
+  assert(mi == 4, "the nearest dots on the minimap")
+  -- The minimap carries only what's on the player's map (ready turn-ins excepted), and no area
+  -- ring for a quest whose dots are there: HereBeDragons moves every minimap pin each frame.
+  for _, p in ipairs(PIN_LOG.mini) do
+    local inf = rawget(p.icon, "info")
+    if type(inf) == "table" and inf.kind then
+      assert(p.map == qmap or (inf.kind == "turnin" and inf.ready), "minimap quest pin off the player's map: " .. tostring(inf.key))
+      assert(not (inf.kind == "area" and inf.id == id), "the area ring goes when the quest's dots are there")
+    end
+  end
+  ns.QuestMap.SizeShades()
+  assert(ns.Spawns.Status() == "ok", "enabled: ok")
+  local nl = ns.QuestMap.NpcLines("Creature-0-3110-0-12-7001-0000ABCD")
+  assert(nl and nl[1].title == rows.turnin.quest[1] and nl[1].objectives[1].have == 3, "tooltip by creature ID")
+  assert(ns.QuestMap.NpcLines("Creature-0-3110-0-12-7002-0000ABCD") == nil, "another creature: nothing")
+  C_AddOns = { IsAddOnLoaded = function(n) return n == "Questie" end }
+  ns.QuestMap.Update(true); assert(select(1, spawnPins()) == 0, "Questie running: it draws its own")
+  assert(ns.Spawns.Status() == "questie", "and the setting says so")
+  C_AddOns = nil
+  ns.db.questSpawns = false; ns.QuestMap.Update(true); assert(select(1, spawnPins()) == 0, "setting off: none")
+  ns.db.questSpawns = true
+  OBJECTIVES[id] = { { text = "Hexed Troll slain: 8/8", finished = true, numFulfilled = 8, numRequired = 8 },
+                     { text = "Something else: 0/1", finished = false, numFulfilled = 0, numRequired = 1 } }
+  fire("QUEST_LOG_UPDATE"); ns.QuestMap.Update(true)
+  assert(select(1, spawnPins()) == 0, "an objective that's done: its dots go")
+  OBJECTIVES[id] = { { text = "Hexed Troll slain: 3/8", finished = false, numFulfilled = 3, numRequired = 8 } }
+  fire("QUEST_LOG_UPDATE"); ns.QuestMap.Update(true)
+  print(("spawns: %d dots, %d shaded areas, %d on the minimap, tooltip by creature ID"):format(spawnPins()))
+  GetLibQuestieDB = nil; ns.Spawns._reset(); PLAYER_POS = nil; ns.QuestMap.Update(true)
+  OBJECTIVES[id] = nil; questLog = { { rows.turnin.quest[1], id, true } }; fire("QUEST_LOG_UPDATE")
+  -- Its own window by default, on the right; docks under the tracker from the header's right-click.
+  assert(ql:GetParent() == UIParent and not ns.db.questListDocked, "the quest list is its own window")
+  assert(not ql.skin._shown, "no background on its own")
+  ql.head._scripts.OnClick(ql.head, "RightButton")
+  assert(ql:GetParent() == trackerF and ql.skin._shown, "right-click the header: docked, with the panel")
+  ql.head._scripts.OnClick(ql.head, "RightButton")
+  assert(ql:GetParent() == UIParent and not ql.skin._shown, "and back to its own window")
+  -- Dragging: only when unlocked, and the drop isn't taken as a click. A locked drag saves nothing.
+  ns.db.questListPos = nil
+  ns.db.lock = true; ql._scripts.OnDragStart(ql); ql._scripts.OnDragStop(ql); ns.db.lock = false
+  assert(ns.db.questListPos == nil, "locked: no position saved")
+  ql._scripts.OnDragStart(ql); ql._scripts.OnDragStop(ql)
+  assert(ns.db.questListPos, "dragged: its place is saved")
+  ns.Fire("ResetPosition"); assert(ns.db.questListPos == nil, "reset positions: back to the default spot"); print("quest list window: own, docked, drag, reset")
+  -- Fold, toggle off, and the setting brings the game's list back.
+  ns.char.qlFolded = true; ns.QuestList.Refresh(); ns.char.qlFolded = nil
+  ns.Fire("ToggleQuestList"); assert(not ql._shown, "toggled off"); ns.Fire("ToggleQuestList")
+  print("quest list: " .. rows.turnin.quest[1] .. " with objectives, ready line, arrow targets; pins and mob tooltip")
+  OBJECTIVES = {}; questLog = {}; fire("QUEST_LOG_UPDATE")
+end
+SlashCmdList.COFFEYGUIDE("list"); SlashCmdList.COFFEYGUIDE("list")
+-- Lock from the menu or the slash command; dragging while locked says how to unlock.
+local wasLock = ns.db.lock
+SlashCmdList.COFFEYGUIDE("lock"); assert(ns.db.lock == true, "/cguide lock")
+arrowF._scripts.OnDragStart(arrowF)
+SlashCmdList.COFFEYGUIDE("unlock"); assert(ns.db.lock == false, "/cguide unlock")
+ns.ToggleLock(); assert(ns.db.lock == true, "the menu's toggle locks"); ns.ToggleLock(); assert(ns.db.lock == false)
+ns.db.lock = wasLock
+SlashCmdList.COFFEYGUIDE("way 40 60")
+
+---------------------------------------------------------------- 3.7.0: new spell ranks on the action bars
+do
+  local BOOK = { { "Frostbolt", 116, "Rank 1" }, { "Frostbolt", 205, "Rank 2" }, { "Arcane Intellect", 1459, "Rank 1" } }
+  local ACTIONS = { [1] = { "spell", 205 }, [2] = { "spell", 116 }, [3] = { "macro", 5 }, [4] = { "spell", 1459 } }
+  local CURSOR
+  GetNumSpellTabs = function() return 1 end
+  GetSpellTabInfo = function() return "General", "", 0, #BOOK end
+  GetSpellBookItemName = function(i) return BOOK[i][1], BOOK[i][3] end
+  GetSpellBookItemInfo = function(i) return "SPELL", BOOK[i][2] end
+  GetActionInfo = function(slot) local a = ACTIONS[slot]; if a then return a[1], a[2] end end
+  PickupSpell = function(id) CURSOR = { "spell", id } end
+  PlaceAction = function(slot) local old = ACTIONS[slot]; ACTIONS[slot] = CURSOR; CURSOR = old end
+  ClearCursor = function() CURSOR = nil end
+  GetCursorInfo = function() if CURSOR then return CURSOR[1], CURSOR[2] end end
+  local R = ns.SpellRanks
+  R._reset(); R.Check() -- what you know now
+  BOOK[#BOOK + 1] = { "Frostbolt", 837, "Rank 3" }
+  fire("LEARNED_SPELL_IN_TAB"); fire("SPELLS_CHANGED")
+  assert(ACTIONS[1][2] == 837, "your best Frostbolt moves up to rank 3")
+  assert(ACTIONS[2][2] == 116, "the rank 1 you kept on purpose stays")
+  assert(ACTIONS[3][1] == "macro" and ACTIONS[4][2] == 1459, "macros and other spells stay")
+  assert(CURSOR == nil, "nothing left on the cursor")
+  -- In combat: after the fight.
+  local inCombat = true
+  InCombatLockdown = function() return inCombat end
+  BOOK[#BOOK + 1] = { "Frostbolt", 7322, "Rank 4" }
+  fire("SPELLS_CHANGED")
+  assert(ACTIONS[1][2] == 837 and R._pending(), "in combat: it waits")
+  inCombat = false; fire("PLAYER_REGEN_ENABLED")
+  assert(ACTIONS[1][2] == 7322 and not R._pending(), "after combat: rank 4")
+  -- Something on the cursor: it waits for you to drop it.
+  CURSOR = { "item", 6948 }
+  BOOK[#BOOK + 1] = { "Frostbolt", 8406, "Rank 5" }
+  fire("SPELLS_CHANGED")
+  assert(ACTIONS[1][2] == 7322, "dragging something: wait")
+  CURSOR = nil; fire("CURSOR_CHANGED")
+  assert(ACTIONS[1][2] == 8406, "cursor free: rank 5")
+  -- Setting off: nothing moves.
+  ns.db.rankUp = false
+  BOOK[#BOOK + 1] = { "Frostbolt", 8407, "Rank 6" }
+  fire("SPELLS_CHANGED")
+  assert(ACTIONS[1][2] == 8406, "setting off: left alone")
+  ns.db.rankUp = true
+  -- The spellbook reporting ranks late (no rank text at first) is not a new rank.
+  local noRanks = true
+  GetSpellBookItemName = function(i) return BOOK[i][1], (not noRanks) and BOOK[i][3] or "" end
+  ACTIONS[2] = { "spell", 116 }
+  R._reset(); R.Check()
+  noRanks = false; fire("SPELLS_CHANGED")
+  assert(ACTIONS[2][2] == 116 and ACTIONS[1][2] == 8406, "ranks showing up late move nothing")
+  InCombatLockdown = function() return false end
+  GetNumSpellTabs, GetSpellTabInfo, GetSpellBookItemName, GetSpellBookItemInfo = nil, nil, nil, nil
+  GetActionInfo, PickupSpell, PlaceAction, ClearCursor, GetCursorInfo = nil, nil, nil, nil, nil
+  R._reset()
+  -- Newer clients: C_SpellBook, rank from the item's subName or C_Spell.GetSpellSubtext.
+  local ITEMS = { { name = "Fireball", spellID = 133, subName = "Rank 1" }, { name = "Fireball", spellID = 143, subName = "" },
+                  { name = "Frost Armor", spellID = 168, subName = "Rank 1", isPassive = true } }
+  C_SpellBook = { GetNumSpellBookSkillLines = function() return 1 end,
+    GetSpellBookSkillLineInfo = function() return { itemIndexOffset = 0, numSpellBookItems = #ITEMS } end,
+    GetSpellBookItemInfo = function(i) return ITEMS[i] end }
+  C_Spell = { GetSpellSubtext = function(id) return id == 143 and "Rank 2" or nil end }
+  local book = R.Spellbook()
+  assert(#book == 2 and book[1].rank == 1 and book[2].rank == 2, "C_SpellBook: ranks from subName or the spell's subtext; passives skipped")
+  C_SpellBook, C_Spell = nil, nil
+  print("spell ranks: best rank moves up, kept low ranks stay, waits for combat and cursor")
+end
+
+-- /cguide perf: times what runs and reports it.
+SlashCmdList.COFFEYGUIDE("perf 30")
+assert(ns.perfState.on, "measuring")
+fire("QUEST_LOG_UPDATE"); ns.Fire("Refresh"); ns.QuestMap.Update(true)
+SlashCmdList.COFFEYGUIDE("perf stop")
+assert(not ns.perfState.on and ns.db.perfReport and #ns.db.perfReport.lines > 3, "a report")
+local sawRefresh = false
+for _, l in ipairs(ns.db.perfReport.lines) do if l:find("Refresh >") then sawRefresh = true end end
+assert(sawRefresh, "Refresh listeners are named in the report")
+print("perf: " .. #ns.db.perfReport.lines .. " report lines")
 
 ns.QuestItemButton = realItemButton
 CoffeyGuide_Binding("check"); CoffeyGuide_Binding("compact"); CoffeyGuide_Binding("waypoint")

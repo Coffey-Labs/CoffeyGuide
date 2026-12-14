@@ -130,3 +130,54 @@ function ns.UseBagItem(bag, slot)
   local f = (C_Container and C_Container.UseContainerItem) or UseContainerItem
   if f then f(bag, slot) end
 end
+
+-- Lock the tracker, arrow, quest list and popups in place (or unlock them). From the ⋯ menu,
+-- /cguide lock|unlock, or Settings.
+function ns.ToggleLock(on)
+  if on == nil then on = not ns.db.lock end
+  ns.db.lock = on and true or false
+  ns.Print(on and "Locked in place. Unlock from the tracker's menu (the three dots) or /cguide unlock."
+    or "Unlocked: drag the tracker, arrow or quest list to move them.")
+  ns.Fire("SettingsChanged")
+end
+
+-- Dragging something locked: say how to unlock it (once a session), or it just seems stuck.
+local lockHinted = false
+function ns.LockedHint()
+  if lockHinted then return end
+  lockHinted = true
+  ns.Print("That's locked. Unlock it from the tracker's menu (the three dots) or with /cguide unlock.")
+end
+
+---------------------------------------------------------------------------
+-- Profiling (/cguide perf): while it runs, every event handler, OnUpdate, timer, tooltip hook
+-- and internal message is timed (debugprofilestop) and its Lua allocations counted. Off, the
+-- wrappers cost one boolean test.
+---------------------------------------------------------------------------
+local perf = { on = false, stats = {}, frames = {}, wrapped = {} }
+ns.perfState = perf
+local function Now() return debugprofilestop and debugprofilestop() or (os and os.clock and os.clock() * 1000) or 0 end
+ns.PerfNow = Now
+
+local function Finish(label, t0, m0, ...)
+  local dt = Now() - t0
+  local dm = collectgarbage("count") - m0
+  local s = perf.stats[label]
+  if not s then s = { n = 0, ms = 0, kb = 0, max = 0 }; perf.stats[label] = s end
+  s.n, s.ms = s.n + 1, s.ms + dt
+  if dm > 0 then s.kb = s.kb + dm end
+  if dt > s.max then s.max = dt end
+  return ...
+end
+
+function ns.PerfCall(label, fn, ...)
+  if not perf.on then return fn(...) end
+  return Finish(label, Now(), collectgarbage("count"), fn(...))
+end
+
+function ns.PerfWrap(label, fn)
+  return function(...) return ns.PerfCall(label, fn, ...) end
+end
+
+-- Frames whose scripts get timed while profiling: OnEvent per event, and OnUpdate.
+function ns.PerfFrame(label, frame) perf.frames[#perf.frames + 1] = { label, frame } end

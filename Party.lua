@@ -169,6 +169,7 @@ local ev = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_LOGIN", "CHAT_MSG_ADDON", "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
+ns.PerfFrame("Party", ev)
 ev:SetScript("OnEvent", function(_, e, a1, a2, a3, a4)
   if e == "PLAYER_LOGIN" then
     if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
@@ -192,8 +193,8 @@ ns.On("Refresh", function() if ns.char then SendStatus(false) end end)
 -- Heartbeat: resend now and then so others know we're still here, and drop members who went
 -- quiet (left, logged off, or turned sync off).
 if C_Timer and C_Timer.NewTicker then
-  C_Timer.NewTicker(60, function()
+  C_Timer.NewTicker(60, ns.PerfWrap("ticker: party", function()
     Prune()
     if Enabled() and ns.char and Channel() then SendStatus(true) end
-  end)
+  end))
 end

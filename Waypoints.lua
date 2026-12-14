@@ -1,4 +1,6 @@
--- Coffey's Leveling Guide waypoints: world map + minimap pins (HereBeDragons), TomTom integration, built-in arrow.
+-- Coffey's Leveling Guide waypoints: world map + minimap pins (HereBeDragons) and the guide's own
+-- direction arrow, dressed in the colors of the tracker theme you picked. No other addon is needed:
+-- /way works like TomTom's when nothing else has claimed it.
 local ADDON, ns = ...
 
 local HBD = LibStub and LibStub("HereBeDragons-2.0", true)
@@ -8,10 +10,15 @@ local W = {}
 ns.Waypoints = W
 
 local pinPool, activePins = {}, {}
-local tomtomUIDs = {}
 local targets = {}      -- current list of { map, x, y, label }
 local targetIndex = 1
-local lastStepID
+local shownID           -- id of what the arrow points at now
+local shownStep         -- and the target table it was set from
+local autoID            -- the last objective the guide pointed at by itself
+
+local ART = "Interface\\AddOns\\" .. ADDON .. "\\Art\\Arrow\\"
+local NEXT_POINT = 15   -- yards: close enough to move on to a target's next point
+local ARRIVED = 10      -- yards: close enough to call it arrived
 
 ---------------------------------------------------------------------------
 -- Pins
@@ -47,21 +54,13 @@ local function ClearPins()
   end
   for _, pin in ipairs(activePins) do pin:Hide(); pinPool[#pinPool + 1] = pin end
   wipe(activePins)
-  if TomTom and TomTom.RemoveWaypoint then
-    for _, uid in ipairs(tomtomUIDs) do pcall(TomTom.RemoveWaypoint, TomTom, uid) end
-  end
-  wipe(tomtomUIDs)
-end
-
-local function UsingTomTom()
-  return ns.db.useTomTom and TomTom and TomTom.AddWaypoint
 end
 
 function W.Set(step, announce)
   ClearPins()
   wipe(targets)
   targetIndex = 1
-  lastStepID = step and step.id
+  shownID, shownStep = step and step.id, step
   if not step or not step.wp then W.UpdateArrowVisibility(); return end
 
   for i, wp in ipairs(step.wp) do
@@ -80,11 +79,6 @@ function W.Set(step, announce)
         Pins:AddMinimapIconMap(W, mpin, map, x / 100, y / 100, true, true)
         activePins[#activePins + 1] = mpin
       end
-      if UsingTomTom() then
-        local ok, uid = pcall(TomTom.AddWaypoint, TomTom, map, x / 100, y / 100,
-          { title = label, from = ADDON, persistent = false, crazy = (i == 1) })
-        if ok and uid then tomtomUIDs[#tomtomUIDs + 1] = uid end
-      end
     end
   end
   if announce and targets[1] then
@@ -93,85 +87,311 @@ function W.Set(step, announce)
   W.UpdateArrowVisibility()
 end
 
+-- What the arrow points at: { label, map, x, y } or nil.
+function W.Target() return targets[targetIndex] end
+
 ---------------------------------------------------------------------------
--- Built-in arrow (used when TomTom is not installed or disabled in settings)
+-- The arrow
 ---------------------------------------------------------------------------
+-- It wears the tracker theme you picked (Automatic, the class look or a tree): the arrow's facets
+-- in the look's glow, rim in its metal, a gem in the middle. Facing the target, it shines and
+-- the halo pulses; turning away, it darkens toward the look's deep glow. The gold accent setting
+-- turns it gold.
 local arrow
+local GOLD = { metal = { 0.78, 0.70, 0.52 }, metalHi = { 1, 0.95, 0.8 }, metalLo = { 0.35, 0.28, 0.15 },
+               glow = { 1, 0.82, 0.1 }, glowDeep = { 0.5, 0.32, 0.04 }, gem = { 1, 0.9, 0.45 } }
+
+local function Colors()
+  if ns.db and ns.db.accentGold then return GOLD end
+  local p, T = ns.player or {}, ns.Theme
+  local look = T and T.Look and p.class and T.Look(p.class, (T.CurrentTab()), p.faction)
+  return look and look.c or GOLD
+end
+
+local function Mix(a, b, f) return a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f end
+
+local function MapName(map)
+  local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(map)
+  return (info and info.name) or (HBD and HBD.GetLocalizedMap and HBD:GetLocalizedMap(map)) or nil
+end
+
+-- Paint the parts that don't change while you walk (the look can change on a talent point).
+local function Paint()
+  if not arrow then return end
+  local c = Colors()
+  arrow.colors = c
+  arrow.rim:SetVertexColor(c.metalHi[1], c.metalHi[2], c.metalHi[3])
+  arrow.gem:SetVertexColor(c.gem[1], c.gem[2], c.gem[3])
+  arrow.ring:SetVertexColor(c.glow[1], c.glow[2], c.glow[3])
+  arrow.label:SetTextColor(c.metalHi[1], c.metalHi[2], c.metalHi[3])
+end
+W.Paint = Paint
+W.Colors = Colors
+
+local function Tracker() return _G.CoffeyGuideTracker end
+local function Docked()
+  local t = Tracker()
+  return ns.db.arrowDock ~= false and t or nil
+end
+
+-- Docked: beside the tracker (on the side with more room), as its child, so it fades, scales
+-- and hides with it (hidden tracker, raid, battleground). Floating: where you dragged it, or
+-- top center, shown on its own.
+function W.Place()
+  if not arrow then return end
+  arrow:ClearAllPoints()
+  local t = Docked()
+  if t then
+    arrow:SetParent(t)
+    arrow:SetScale(1)
+    arrow:SetClampedToScreen(false)
+    local ratio = (t:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+    local roomLeft = (t:GetLeft() or 0) * ratio
+    local roomRight = (UIParent:GetWidth() or 0) - (t:GetRight() or 0) * ratio
+    -- (The label is wider than the arrow: leave room so it doesn't run onto the tracker.)
+    if roomLeft >= roomRight then arrow:SetPoint("TOPRIGHT", t, "TOPLEFT", -20, -8)
+    else arrow:SetPoint("TOPLEFT", t, "TOPRIGHT", 20, -8) end
+  else
+    arrow:SetParent(UIParent)
+    arrow:SetScale(ns.db.scale or 1)
+    arrow:SetClampedToScreen(true)
+    local p = ns.db.arrowPos
+    if p then arrow:SetPoint(p[1], UIParent, p[2], p[3], p[4]) else arrow:SetPoint("TOP", UIParent, "TOP", 0, -120) end
+  end
+  arrow:SetFrameStrata("MEDIUM")
+  W.UpdateArrowVisibility()
+end
+
+-- Follow the tracker: pick the side again when it shows or moves.
+local hooked = false
+local function HookTracker()
+  local t = Tracker()
+  if hooked or not t then return end
+  hooked = true
+  t:HookScript("OnShow", W.Place)
+  t:HookScript("OnDragStop", W.Place)
+end
+
+local function Undock(self)
+  local s, cx, cy = self:GetEffectiveScale(), self:GetCenter()
+  ns.db.arrowDock = false
+  self:SetParent(UIParent)
+  self:SetScale(ns.db.scale or 1)
+  local u = self:GetEffectiveScale()
+  self:ClearAllPoints()
+  if cx then self:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx * s / u, cy * s / u) end
+end
 
 local function CreateArrow()
   arrow = CreateFrame("Button", "CoffeyGuideArrow", UIParent)
-  arrow:SetSize(64, 80)
-  arrow:SetPoint("TOP", UIParent, "TOP", 0, -120)
+  arrow:SetSize(76, 98)
   arrow:SetMovable(true); arrow:EnableMouse(true); arrow:RegisterForDrag("LeftButton")
+  arrow:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   arrow:SetClampedToScreen(true)
-  arrow:SetScript("OnDragStart", function(self) if not ns.db.lock then self:StartMoving() end end)
+  arrow:SetScript("OnDragStart", function(self)
+    if ns.db.lock then ns.LockedHint(); return end
+    if Docked() then Undock(self) end
+    self:StartMoving()
+  end)
   arrow:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
     local p, _, rp, x, y = self:GetPoint(); ns.db.arrowPos = { p, rp, x, y }
   end)
-  if ns.db.arrowPos then
-    local p = ns.db.arrowPos
-    arrow:ClearAllPoints(); arrow:SetPoint(p[1], UIParent, p[2], p[3], p[4])
-  end
-  arrow.tex = arrow:CreateTexture(nil, "ARTWORK")
-  arrow.tex:SetSize(48, 48)
-  arrow.tex:SetPoint("TOP")
-  arrow.tex:SetTexture("Interface\\Minimap\\MinimapArrow")
-  arrow.tex:SetVertexColor(1, 0.82, 0)
-  arrow.label = arrow:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  arrow.label:SetPoint("TOP", arrow.tex, "BOTTOM", 0, 2)
-  arrow.dist = arrow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  arrow.dist:SetPoint("TOP", arrow.label, "BOTTOM", 0, -1)
-  arrow:SetScript("OnClick", function() ns.Fire("ToggleTracker", true) end)
 
-  -- Text is only set when it changes: this runs 20 times a second.
-  local shownLabel, shownDist
-  local function Texts(self, label, dist)
-    if label ~= shownLabel then shownLabel = label; self.label:SetText(label) end
-    -- dist: whole yards, or a word ("other continent", "").
-    if dist ~= shownDist then shownDist = dist; self.dist:SetText(type(dist) == "number" and (dist .. " yd") or dist) end
+  local SIZE = 68
+  local function Layer(file, layer, sub, size)
+    local t = arrow:CreateTexture(nil, layer, nil, sub)
+    t:SetSize(size or SIZE, size or SIZE)
+    t:SetPoint("TOP", 0, -2)
+    t:SetTexture(ART .. file)
+    return t
   end
-  local acc = 0
+  arrow.glow = Layer("arrow_glow", "BACKGROUND", 0)
+  arrow.glow:SetBlendMode("ADD")
+  arrow.body = Layer("arrow_body", "ARTWORK", 0)
+  arrow.rim = Layer("arrow_rim", "ARTWORK", 1)
+  arrow.gem = Layer("arrow_gem", "OVERLAY", 0)
+  arrow.shine = Layer("arrow_shine", "OVERLAY", 1)
+  arrow.ring = Layer("arrow_ring", "ARTWORK", 2)
+  arrow.ring:SetBlendMode("ADD")
+  arrow.ring:Hide()
+  arrow.spin = { arrow.glow, arrow.body, arrow.rim, arrow.gem, arrow.shine }
+
+  arrow.label = arrow:CreateFontString(nil, "OVERLAY")
+  arrow.label:SetFontObject(ns.UI and ns.UI.Font("GameFontNormalSmall") or "GameFontNormalSmall")
+  arrow.label:SetPoint("TOP", arrow.body, "BOTTOM", 0, 2)
+  arrow.label:SetWidth(110); arrow.label:SetWordWrap(false)
+  arrow.dist = arrow:CreateFontString(nil, "OVERLAY")
+  arrow.dist:SetFontObject(ns.UI and ns.UI.Font("GameFontHighlightSmall") or "GameFontHighlightSmall")
+  arrow.dist:SetPoint("TOP", arrow.label, "BOTTOM", 0, -1)
+
+  arrow:SetScript("OnClick", function(_, button)
+    if button == "RightButton" then
+      ns.db.arrowDock = ns.db.arrowDock == false
+      W.Place()
+      ns.Print(ns.db.arrowDock and "arrow docked beside the tracker." or "arrow floats; drag it where you like.")
+    else
+      ns.Fire("ToggleTracker", true)
+    end
+  end)
+  arrow:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    local t = targets[targetIndex]
+    GameTooltip:AddLine(t and t.label or "Coffey's Leveling Guide", 1, 0.82, 0)
+    if t then
+      GameTooltip:AddLine(("%s (%.1f, %.1f)"):format(MapName(t.map) or "?", t.x * 100, t.y * 100), 1, 1, 1)
+      if #targets > 1 then GameTooltip:AddLine(("Point %d of %d"):format(targetIndex, #targets), 0.7, 0.7, 0.7) end
+    end
+    GameTooltip:AddLine("Click: show the tracker. Right-click: " .. (Docked() and "let the arrow float (it then shows without the tracker)"
+      or "dock it to the tracker") .. ". Drag: move it.", 0.6, 0.6, 0.6, true)
+    GameTooltip:Show()
+  end)
+  arrow:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+  -- Text is only set when it changes: this runs 25 times a second.
+  local shownLabel, shownDist
+  local function Texts(label, dist)
+    if label ~= shownLabel then shownLabel = label; arrow.label:SetText(label) end
+    if dist ~= shownDist then shownDist = dist; arrow.dist:SetText(dist) end
+  end
+  local function Spin(rot) for _, t in ipairs(arrow.spin) do t:SetRotation(rot) end end
+  local function ShowArrow(on)
+    for _, t in ipairs(arrow.spin) do t:SetShown(on) end
+    arrow.ring:SetShown(not on)
+  end
+
+  -- Closing speed (yards per second toward the target), smoothed, for the ETA.
+  local lastDist, lastT, speed, speedFor
+  local arrivedAt -- when you reached a waypoint you set yourself
+  local acc, clock = 0, 0
+  ns.PerfFrame("Arrow", arrow)
   arrow:SetScript("OnUpdate", function(self, elapsed)
-    acc = acc + elapsed
-    if acc < 0.05 then return end
+    acc = acc + elapsed; clock = clock + elapsed
+    if acc < 0.04 then return end
+    local dt = acc
     acc = 0
     local t = targets[targetIndex]
     if not t or not HBD then self:Hide(); return end
+    local c = self.colors or Colors()
+    local label = t.label or ""
     local px, py, pinst = HBD:GetPlayerWorldPosition()
     local tx, ty, tinst = HBD:GetWorldCoordinatesFromZone(t.x, t.y, t.map)
-    if not px or not tx then Texts(self, t.label or "", ""); return end
-    if pinst ~= tinst then
-      self.tex:SetRotation(0)
-      self.tex:SetVertexColor(0.6, 0.6, 0.6)
-      Texts(self, t.label or "", "other continent")
+    local angle, dist
+    if px and tx and pinst == tinst then angle, dist = HBD:GetWorldVector(pinst, px, py, tx, ty) end
+    local facing = GetPlayerFacing and GetPlayerFacing()
+    if not (angle and facing) then
+      -- Another continent, or no position (an instance): a dim arrow and where it is.
+      ShowArrow(true); Spin(0)
+      self.body:SetVertexColor(Mix(c.metalLo, c.metal, 0.4)); self.glow:SetAlpha(0)
+      if t.zoneName == nil then t.zoneName = MapName(t.map) or false end
+      Texts(label, tx and t.zoneName and ("in " .. t.zoneName) or "")
+      lastDist = nil
       return
     end
-    local angle, dist = HBD:GetWorldVector(pinst, px, py, tx, ty)
-    local facing = GetPlayerFacing and GetPlayerFacing()
-    if not angle or not facing then Texts(self, t.label or "", ""); return end
-    self.tex:SetRotation(angle - facing)
-    if dist < 15 then
-      self.tex:SetVertexColor(0.3, 1, 0.3)
-      if targets[targetIndex + 1] then targetIndex = targetIndex + 1 end
-    else
-      self.tex:SetVertexColor(1, 0.82, 0)
+    if dist < NEXT_POINT and targets[targetIndex + 1] then targetIndex = targetIndex + 1; lastDist = nil; return end
+    if dist < ARRIVED then
+      if W.Manual() and not arrivedAt then arrivedAt = clock end
+      -- A waypoint you set yourself is done once you're there (after a moment to see it).
+      if arrivedAt and clock - arrivedAt > 3 then arrivedAt = nil; W.Resume(); return end
+      ShowArrow(false)
+      local pulse = ns.db.motion == "off" and 1 or (0.7 + 0.3 * math.sin(clock * 5))
+      self.ring:SetAlpha(pulse)
+      Texts(label, "|cff8cff8cArrived|r")
+      lastDist = nil
+      return
     end
-    Texts(self, t.label or "", math.floor(dist))
+    arrivedAt = nil
+    ShowArrow(true)
+    local rot = angle - facing
+    Spin(rot)
+    -- How squarely you face it: 1 straight ahead, 0 straight behind.
+    local delta = math.abs(((rot + math.pi) % (2 * math.pi)) - math.pi)
+    local f = 1 - delta / math.pi
+    self.body:SetVertexColor(Mix(c.glowDeep, c.glow, f * f))
+    local halo = f > 0.92 and 0.9 or (0.1 + 0.6 * f ^ 4)
+    if f > 0.92 and ns.db.motion ~= "off" then
+      halo = halo * (ns.db.motion == "calm" and 0.9 or (0.75 + 0.25 * math.sin(clock * 4)))
+    end
+    self.glow:SetVertexColor(c.glow[1], c.glow[2], c.glow[3])
+    self.glow:SetAlpha(halo)
+    self.shine:SetAlpha(0.4 + 0.6 * f)
+    -- ETA from how fast the distance is shrinking.
+    if speedFor ~= t then speedFor, speed, lastDist = t, nil, nil end
+    if lastDist and lastT then
+      local v = (lastDist - dist) / math.max(dt, 0.01)
+      speed = speed and (speed * 0.9 + v * 0.1) or v
+    end
+    lastDist, lastT = dist, true
+    local yd = math.floor(dist + 0.5)
+    local eta = speed and speed > 1.5 and dist / speed or nil
+    local text = yd .. " yd"
+    if eta and eta < 3600 and ns.FormatClock then text = ("%d yd  |cff9a9a9a%s|r"):format(yd, ns.FormatClock(eta)) end
+    Texts(label, text)
   end)
+  Paint()
 end
 
 function W.UpdateArrowVisibility()
   if not arrow then return end
-  if ns.db.arrow and #targets > 0 and not UsingTomTom() then arrow:Show() else arrow:Hide() end
+  arrow:SetShown(ns.db.arrow and #targets > 0 or false)
+end
+
+---------------------------------------------------------------------------
+-- /way: a waypoint anywhere, like TomTom's
+---------------------------------------------------------------------------
+-- "/way 45.2 60.1", "/way 45,60 Mankrik's wife", "/way Durotar 52 43 Sen'jin", "/way clear".
+local function FindMap(name)
+  if not (name and name ~= "" and HBD and HBD.GetAllMapIDs) then return nil end
+  local want, partial = name:lower(), nil
+  for _, id in ipairs(HBD:GetAllMapIDs() or {}) do
+    local n = MapName(id)
+    if n then
+      local l = n:lower()
+      if l == want then return id end
+      if not partial and l:find(want, 1, true) == 1 then partial = id end
+    end
+  end
+  return partial
+end
+
+function W.Way(msg)
+  msg = ns.Trim(msg or "")
+  if msg == "" or msg:lower() == "clear" or msg:lower() == "reset" then
+    W.Set(nil); ns.Print("waypoint cleared. The guide points at its next objective when that changes.")
+    return true
+  end
+  local before, x, y, after = msg:match("^(.-)%s*([%d%.]+)[%s,]+([%d%.]+)%s*(.-)$")
+  x, y = tonumber(x), tonumber(y)
+  if not (x and y and x >= 0 and x <= 100 and y >= 0 and y <= 100) then
+    ns.Print("usage: /way [zone] x y [note]   e.g. /way 52.1 43.8 or /way Durotar 52 43 Sen'jin Village; /way clear")
+    return false
+  end
+  local map = before ~= "" and FindMap(before) or (HBD and HBD:GetPlayerZone())
+  if not map then ns.Print(before ~= "" and ("no zone called \"" .. before .. "\".") or "can't tell which zone you're in."); return false end
+  local note = after ~= "" and after or ("%s %.1f, %.1f"):format(MapName(map) or "", x, y)
+  ns.Fire("SetWaypoints", { id = ("way:%d:%.1f:%.1f"):format(map, x, y), title = note, wp = { { map, x, y, note } } }, true)
+  return true
 end
 
 ---------------------------------------------------------------------------
 -- Wiring
 ---------------------------------------------------------------------------
 ns.On("Login", function()
+  -- 3.7.0: the guide's own arrow replaces TomTom.
+  ns.db.useTomTom = nil
   CreateArrow()
-  W.UpdateArrowVisibility()
+  W.Place()
+  -- Claim /way only when nothing else has (TomTom and others bring their own).
+  local taken = SlashCmdList.TOMTOM_WAY ~= nil
+  if not taken then
+    for k, v in pairs(_G) do
+      if type(v) == "string" and type(k) == "string" and k:find("^SLASH_") and v:lower() == "/way" then taken = true; break end
+    end
+  end
+  if not taken then
+    SLASH_COFFEYGUIDEWAY1 = "/way"
+    SlashCmdList.COFFEYGUIDEWAY = W.Way
+  end
 end)
 
 -- The target is the objective in the tracker's NOW card when the step has a plan (the plan's
@@ -188,22 +408,75 @@ local function CurrentTarget()
   return step
 end
 
+-- Is the arrow on a waypoint you set yourself (Map, the quest list, a map pin, /way)?
+function W.Manual() return shownID ~= nil and shownID ~= autoID end
+
+-- Back to the guide's own objective (or nothing, with automatic waypoints off).
+function W.Resume()
+  autoID = nil
+  if ns.db.autoWaypoint then
+    local target = CurrentTarget()
+    autoID = target and target.id
+    W.Set(target, false)
+  else
+    W.Set(nil)
+  end
+end
+
+-- A waypoint you set for a quest goes stale when the quest leaves the log (handed in,
+-- abandoned) or becomes ready (the objective area is no longer where to go).
+local manualReady
+local function QuestOf(id)
+  if type(id) ~= "string" then return nil end
+  return tonumber(id:match("^ql:(%d+)$") or id:match("^ready:(%d+)$") or id:match("^pin:%a+:(%d+):"))
+end
+local function StaleManual()
+  local qid = QuestOf(shownID)
+  if not qid then return false end
+  if not ns.logIDs[qid] then return true end
+  local ready = ns.QuestReady(qid)
+  if manualReady == nil or manualReady[1] ~= shownID then manualReady = { shownID, ready }; return false end
+  if manualReady[2] ~= ready then
+    manualReady = nil
+    if ready and ns.QuestList then ns.QuestList.Arrow(qid, ns.logIDs[qid]); return false end
+    return true
+  end
+  return false
+end
+
+-- The guide moves the arrow when its objective changes. A waypoint you set yourself stays
+-- until then, until you reach it, or until its quest moves on.
 ns.On("Refresh", function()
+  HookTracker()
+  if arrow and arrow.colors ~= Colors() then Paint() end -- a talent point can change the look
+  if arrow and arrow:GetParent() ~= (Docked() or UIParent) then W.Place() end
+  if W.Manual() and StaleManual() then W.Resume(); return end
   if not ns.db.autoWaypoint then return end
   local target = CurrentTarget()
-  if target and target.id ~= lastStepID then W.Set(target, false) end
+  if target and target.id ~= autoID then autoID = target.id; W.Set(target, false) end
 end)
 
 ns.On("ResetPosition", function()
   ns.db.arrowPos = nil
-  if arrow then arrow:ClearAllPoints(); arrow:SetPoint("TOP", UIParent, "TOP", 0, -120) end
+  W.Place()
 end)
 
 ns.On("SetWaypoints", function(step, announce) W.Set(step, announce) end)
 ns.On("WaypointCurrent", function(announce)
   local target = CurrentTarget()
-  if target then W.Set(target, announce ~= false) end
+  if target then autoID = target.id; W.Set(target, announce ~= false) end
 end)
+-- Settings: redraw what's shown (pins on or off, the arrow's look), keeping a waypoint you set
+-- yourself. The tracker may change size or scale in the same change: place the arrow after it.
 ns.On("SettingsChanged", function()
-  W.Set(CurrentTarget(), false)
+  if W.Manual() then W.Set(shownStep, false)
+  elseif ns.db.autoWaypoint then
+    local target = CurrentTarget()
+    autoID = target and target.id
+    W.Set(target, false)
+  else
+    W.Set(nil)
+  end
+  Paint()
+  if C_Timer and C_Timer.After then C_Timer.After(0, W.Place) else W.Place() end
 end)

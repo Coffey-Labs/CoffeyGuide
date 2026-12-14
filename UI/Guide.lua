@@ -614,7 +614,8 @@ local SECTIONS = {
     { "instanceHide", "Compact in dungeons, hidden in raids and battlegrounds" },
     { "mouseoverFade", "Fade the tracker until you mouse over it" },
     { "toasts", "Level-up popups (talent, new spells, next step)" },
-    { "lock", "Lock the tracker, arrow and popup in place" },
+    { "lock", "Lock the tracker, arrow, quest list and popups in place",
+      "Also from the tracker's menu (the three dots), or /cguide lock and /cguide unlock." },
   } },
   { "Route and detection", {
     { "suggest", "Offer to jump ahead when your quest log shows you're further along",
@@ -633,14 +634,32 @@ local SECTIONS = {
     { "flightTimes", "Flight times on the flight map, and a countdown while flying",
       "Times are learned from your own flights and shared by your characters; routes you haven't flown are estimated (~)." },
   } },
+  { "Quests", {
+    { "questList", "Quest list",
+      "The quests in your log by zone, with live counts. Ready ones say where they go and which way. Click a quest for the arrow, shift-click to link it, right-click for more. Drag it anywhere while unlocked." },
+    { "questListDocked", "Dock the quest list under the tracker",
+      "Off: its own window with no background, on the right of the screen where the game's list sits." },
+    { "hideQuestWatch", "Hide the game's quest watch list while the quest list shows" },
+    { "questPins", "Quest pins on the world map and minimap",
+      "! where this stop picks up quests, ? where quests in your log are handed in (gold when ready), and a ring over each objective you still need." },
+    { "questSpawns", "Mob and object spawns on the map (needs QuestieDB)", function()
+      return { "A dot for every spawn of the mobs, objects and item drops your open objectives need, with a shaded area over each group, from the QuestieDB addon (Questie itself can stay off). Click a dot for the arrow.",
+        " ", ns.Spawns.StatusText() }
+    end },
+    { "mobTooltips", "Quest objectives in mob tooltips", "Which quest a mob counts for, and how many you still need." },
+  } },
   { "Waypoints", {
     { "autoWaypoint", "Set waypoints for the current objective automatically" },
-    { "arrow", "Show the built-in direction arrow (when TomTom isn't used)" },
+    { "arrow", "Show the direction arrow",
+      "In your tracker theme's colors. It shines when you face the target and shows the distance and time to get there. Right-click it to dock or float; /way x y sets one anywhere." },
+    { "arrowDock", "Dock the arrow beside the tracker",
+      "It follows the tracker, on whichever side has more room. Off, or drag it away: it floats where you put it." },
     { "pins", "Show waypoints on the world map and minimap" },
-    { "useTomTom", "Use TomTom's arrow and waypoints when installed" },
   } },
   { "Talents and gear", {
     { "talentGlow", "Highlight the next talent in the talent window" },
+    { "rankUp", "Put new spell ranks on your action bars",
+      "When you learn a new rank, buttons that had your best rank move up to it (after combat). Buttons you keep on a lower rank on purpose, macros and items stay as they are." },
     { "gearAdvisor", "Upgrade % in item tooltips and a popup for bag upgrades" },
     { "rewardHints", "Recommend the best quest reward (upgrade, else highest sell value)" },
   } },
@@ -654,7 +673,8 @@ local SECTIONS = {
     { "accentGold", "Gold accent color instead of your class or theme color" },
     { "colorblind", "Colorblind-friendly colors (blue for done, orange for problems)" },
     { "quiet", "Fewer chat messages (no login line, no level-up text when popups are on)" },
-    { "useQuestie", "Use Questie's database (if installed) for quest NPC locations" },
+    { "useQuestie", "Use Questie (if installed) for quests that aren't on the guide's route",
+      "The guide knows every quest on its route. Questie adds turn-in and pickup locations for the rest." },
   } },
 }
 

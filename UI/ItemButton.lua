@@ -123,6 +123,7 @@ for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_REGEN_ENABLED", "BAG_UPDATE_DELAYED
                      "UPDATE_BINDINGS" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
+ns.PerfFrame("ItemButton", ev)
 ev:SetScript("OnEvent", function(_, e)
   if e == "PLAYER_LOGIN" then
     if not btn and not Locked() then Create(); if dirty then Apply() end end

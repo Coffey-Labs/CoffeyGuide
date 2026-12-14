@@ -107,6 +107,8 @@ local function ParseObjective(text)
   return t, tonumber(have), tonumber(need)
 end
 
+ns.ParseObjective = ParseObjective
+
 -- The log objective a row names: an exact name first, else the only one containing it.
 local function FindObjective(list, want)
   want = want:lower()
@@ -383,30 +385,37 @@ end
 ---------------------------------------------------------------------------
 -- Turn-ins: where a quest that's ready goes, and which way that is from here
 ---------------------------------------------------------------------------
--- questID -> { { step, row }, ... } for every turn-in row on this character's route, in route
--- order. Built once: the route and plans don't change during a session.
-local turninIndex
-local function TurninIndex()
-  if turninIndex then return turninIndex end
-  turninIndex = {}
-  for _, step in ipairs(ns.route or {}) do
-    for _, s in ipairs(ns.PlanFor(step) or {}) do
-      local id = s.act == "turnin" and QuestID(s)
-      if id then
-        turninIndex[id] = turninIndex[id] or {}
-        table.insert(turninIndex[id], { step = step, row = s })
+-- questID -> { { step, row }, ... } for every row of that quest on this character's route (accept,
+-- objectives, turn-in), in route order. Built once: the route and plans don't change during a
+-- session.
+local rowIndex
+function ns.QuestRows(id)
+  if not rowIndex then
+    rowIndex = {}
+    for _, step in ipairs(ns.route or {}) do
+      for _, s in ipairs(ns.PlanFor(step) or {}) do
+        local q = QuestID(s)
+        if q then
+          rowIndex[q] = rowIndex[q] or {}
+          table.insert(rowIndex[q], { step = step, row = s })
+        end
       end
     end
   end
-  return turninIndex
+  return id and rowIndex[id] or nil
 end
 
 -- Where to hand in a quest: the guide's own turn-in row (the first one not yet done, from the
 -- step you're on), else Questie's turn-in NPC. Returns { npc, wp, step } or nil.
 function ns.TurninFor(id)
   if not id then return nil end
-  local list = TurninIndex()[id]
-  if list then
+  local list = ns.QuestRows(id)
+  local turnins
+  for _, e in ipairs(list or {}) do
+    if e.row.act == "turnin" then turnins = turnins or {}; turnins[#turnins + 1] = e end
+  end
+  if turnins then
+    list = turnins
     local cur = ns.route[ns.CurrentIndex()]
     local pick
     for _, e in ipairs(list) do
@@ -421,6 +430,17 @@ function ns.TurninFor(id)
   end
   local wp = ns.QuestieWaypoint(id, "finish")
   if wp then return { npc = wp[4], wp = wp } end
+end
+
+-- Where to work on a quest in the log that isn't finished: the first open objective row on the
+-- route that has a place. Returns the row and its step, or nil.
+function ns.ObjectiveFor(id)
+  for _, e in ipairs(ns.QuestRows(id) or {}) do
+    local a = e.row.act
+    if (a == "kill" or a == "collect" or a == "use") and e.row.wp and not ns.SubDone(e.step, e.row) then
+      return e.row, e.step
+    end
+  end
 end
 
 local COMPASS = { "north", "northwest", "west", "southwest", "south", "southeast", "east", "northeast" }
@@ -489,9 +509,8 @@ end
 ---------------------------------------------------------------------------
 function ns.QuestLogSnapshot()
   local groups, header = {}, nil
-  local num = (GetNumQuestLogEntries and GetNumQuestLogEntries()) or 0
-  for i = 1, num do
-    local title, level, _, isHeader, _, isComplete, _, id = GetQuestLogTitle(i)
+  for _, e in ipairs(ns.QuestLogEntries()) do
+    local i, title, level, isHeader, id = e.index, e.title, e.level, e.header, e.id
     if isHeader then
       header = { name = title, quests = {} }
       groups[#groups + 1] = header
@@ -509,7 +528,7 @@ function ns.QuestLogSnapshot()
         end
       end
       header.quests[#header.quests + 1] = { title = title, level = level, id = id,
-        complete = (isComplete == 1 or isComplete == true), failed = (isComplete == -1), objectives = objectives }
+        complete = e.complete, failed = e.failed, objectives = objectives }
     end
   end
   return groups
@@ -518,11 +537,10 @@ end
 function ns.ScanLogCompletion()
   ns.Invalidate()
   wipe(ns.logComplete); wipe(ns.logObjectives)
-  local num = (GetNumQuestLogEntries and GetNumQuestLogEntries()) or 0
-  for i = 1, num do
-    local _, _, _, isHeader, _, isComplete, _, id = GetQuestLogTitle(i)
-    if not isHeader and id then
-      if isComplete == 1 or isComplete == true then ns.logComplete[id] = true end
+  for _, e in ipairs(ns.QuestLogEntries()) do
+    local i, id = e.index, e.id
+    if not e.header and id then
+      if e.complete then ns.logComplete[id] = true end
       local list = {}
       local objs = C_QuestLog and C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(id)
       if type(objs) == "table" and #objs > 0 then
@@ -861,13 +879,14 @@ function ns.CheckNearby()
 end
 
 if C_Timer and C_Timer.NewTicker then
-  C_Timer.NewTicker(2, function() pcall(ns.CheckArrival); pcall(ns.CheckNearby) end)
+  C_Timer.NewTicker(2, ns.PerfWrap("ticker: arrival + nearby", function() pcall(ns.CheckArrival); pcall(ns.CheckNearby) end))
 end
 
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "TAXIMAP_OPENED", "UI_INFO_MESSAGE", "HEARTHSTONE_BOUND", "UNIT_SPELLCAST_SUCCEEDED" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
+ns.PerfFrame("Plans", ev)
 ev:SetScript("OnEvent", function(_, e, a1, a2, a3)
   if not ns.char or not ns.char.plan or not ns.route then return end
   local changed = false

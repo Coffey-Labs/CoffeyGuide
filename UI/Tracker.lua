@@ -526,6 +526,8 @@ local function OpenMenu(rebuild)
   head("Tracker")
   item(IsCompact() and "Full tracker" or "Compact tracker", function() ns.Fire("ToggleCompact") end)
   if ns.Theme.Ornate() then item("Theme: " .. ns.Theme.Label() .. "  |cff9a9a9a\194\187|r", page("theme")) end
+  item(ns.db.questList and "Hide the quest list" or "Show the quest list", function() ns.Fire("ToggleQuestList") end)
+  item(ns.db.lock and "Unlock (move the tracker, arrow, list)" or "Lock in place", function() ns.ToggleLock() end)
   item("Open the full guide", function() ns.Fire("OpenGuide") end)
   item("Hide the tracker", function() frame:Hide(); ns.char.hidden = true end)
   end
@@ -657,11 +659,7 @@ local function Create()
   frame:SetMovable(true); frame:EnableMouse(true); frame:RegisterForDrag("LeftButton")
   frame:SetScript("OnDragStart", function(self)
     if not ns.db.lock then self:StartMoving(); return end
-    -- Locked: say so (once a session), or it just seems stuck.
-    if not self.lockHinted then
-      self.lockHinted = true
-      ns.Print("The tracker is locked. Untick \"Lock the tracker, arrow and popup in place\" in /cguide settings to move it.")
-    end
+    ns.LockedHint()
   end)
   frame:SetScript("OnDragStop", function(self) SavePos(self); if ns.QuestItemButtonMoved then ns.QuestItemButtonMoved() end end)
   frame:HookScript("OnHide", function() if ns.QuestItemButton then ns.QuestItemButton(nil) end end)
@@ -694,7 +692,7 @@ local function Create()
   local close = UI.CloseButton(frame, function() frame:Hide(); ns.char.hidden = true end)
   UI.Tooltip(close, "Hide tracker", "Bring it back with /cguide, the minimap button or a key binding.")
   frame.close = close
-  frame.dots = UI.Glyph(frame, 20, "dots", "More", "Zone actions, earlier and later steps, compact tracker and the full guide.", function() OpenMenu() end)
+  frame.dots = UI.Glyph(frame, 20, "dots", "More", "Zone actions, earlier and later steps, compact tracker, the quest list, lock in place and the full guide.", function() OpenMenu() end)
   frame.dots:SetPoint("RIGHT", close, "LEFT", -2, 0)
 
   -- Zone progress bar.
@@ -1093,7 +1091,7 @@ local function Refresh()
   p.level = UnitLevel("player")
   HideAll()
 
-  local cur = ns.CurrentIndex()
+  local cur = ns.PerfCall("tracker: current step (all plans)", ns.CurrentIndex)
   local idx = ns.ViewIndex()
   local step = ns.route[idx]
   local compact = IsCompact()
@@ -1126,8 +1124,8 @@ local function Refresh()
   end
   if ns.StepState(step) == "done" then zf = 1 end
 
-  local c = NowContent(step, idx, cur)
-  local banner = BannerContent()
+  local c = ns.PerfCall("tracker: NOW card", NowContent, step, idx, cur)
+  local banner = ns.PerfCall("tracker: jump suggestion", BannerContent)
 
   -- Watermark in NOW: the look's emblem (ornate) or the class spell icon (simple).
   local look = ns.Theme.Current()
@@ -1175,7 +1173,7 @@ local function Refresh()
   frame.band:Show()
 
   local y = math.max(top + 34, top + frame.title:GetStringHeight() + 2 + frame.band:GetStringHeight() + 4)
-  local paceText = idx == cur and ns.PaceText and ns.PaceText(step)
+  local paceText = idx == cur and ns.PaceText and ns.PerfCall("tracker: pace", ns.PaceText, step)
   if paceText then
     frame.pace:ClearAllPoints(); frame.pace:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
     frame.pace:SetText(paceText)
@@ -1259,11 +1257,11 @@ local function Refresh()
   end
   now:ClearAllPoints(); now:SetPoint("TOPLEFT", frame, "TOPLEFT", 10, -y)
   now:Show()
-  if ns.QuestItemButton then ns.QuestItemButton(c.item, now, -8, 8) end
+  if ns.QuestItemButton then ns.PerfCall("tracker: item button", ns.QuestItemButton, c.item, now, -8, 8) end
   y = y + nowH + 8
 
   -- THEN.
-  local rows = ThenRows(step, c, 2)
+  local rows = ns.PerfCall("tracker: THEN rows", ThenRows, step, c, 2)
   local checklist = (not c.s) and c.quests and #c.quests > 0 and c.quests or nil
   if #rows > 0 or checklist then
     frame.thenLabel:SetText("|cff808080" .. (c.near and "THEN, BACK ON THE PLAN" or "THEN") .. "|r")
@@ -1310,7 +1308,7 @@ local function Refresh()
   end
 
   -- One heads-up (the banner above NOW takes the slot when it shows).
-  local hu = not banner and HeadsUp(step)
+  local hu = not banner and ns.PerfCall("tracker: heads-up", HeadsUp, step)
   if hu then
     local h = frame.heads
     h.icon:SetTexture(hu.icon)
@@ -1359,6 +1357,16 @@ end
 -- Context: instances, combat, mouseover
 ---------------------------------------------------------------------------
 local inCombat = false
+-- The mouse is over the tracker or something docked to it (the arrow, the quest list).
+local function Hovered()
+  if frame.IsMouseOver and frame:IsMouseOver() then return true end
+  for _, name in ipairs({ "CoffeyGuideArrow", "CoffeyGuideQuestList" }) do
+    local f = _G[name]
+    if f and f:GetParent() == frame and f:IsShown() and f.IsMouseOver and f:IsMouseOver() then return true end
+  end
+  return false
+end
+
 local function ApplyContext()
   if not frame then return end
   local db = ns.db
@@ -1371,7 +1379,7 @@ local function ApplyContext()
   if wasCompact ~= context.compact then Refresh() end
   local alpha = 1
   if inCombat and db.combatFade then alpha = 0.35
-  elseif db.mouseoverFade and not (frame.IsMouseOver and frame:IsMouseOver()) then alpha = 0.4 end
+  elseif db.mouseoverFade and not Hovered() then alpha = 0.4 end
   frame:SetAlpha(alpha)
 end
 
@@ -1379,6 +1387,7 @@ local ctx = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
   pcall(ctx.RegisterEvent, ctx, e)
 end
+ns.PerfFrame("TrackerContext", ctx)
 ctx:SetScript("OnEvent", function(_, e)
   if e == "PLAYER_REGEN_DISABLED" then inCombat = true elseif e == "PLAYER_REGEN_ENABLED" then inCombat = false
   else context.override = false end
@@ -1424,7 +1433,7 @@ ns.On("NearbyMoved", function()
   elseif not FlightLabel() then frame.now.label:SetText(label) end
 end)
 if C_Timer and C_Timer.NewTicker then
-  C_Timer.NewTicker(30, function() if hearthShown and frame and frame:IsShown() then Refresh() end end)
+  C_Timer.NewTicker(30, ns.PerfWrap("ticker: hearth", function() if hearthShown and frame and frame:IsShown() then Refresh() end end))
 end
 
 -- The flight countdown ticks without a full refresh.
