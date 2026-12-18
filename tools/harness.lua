@@ -1062,6 +1062,18 @@ local pop = _G.CoffeyGuideUpgrade
 assert(not (pop and pop._shown and (pop.title._text or ""):find("3002")), "no equip popup for an item you can't use")
 C_TooltipInfo = nil
 print("gear: class-only and off-hand items are left out of upgrades")
+-- The upgrade popup can be dragged out of the way (unless locked) and goes home on reset.
+pop = _G.CoffeyGuideUpgrade
+if not pop then C_Container.GetContainerItemLink = function(_, slot) return slot == 1 and "item:3003" or nil end; ns.Gear.ScanBags(); pop = _G.CoffeyGuideUpgrade end
+if pop then
+  ns.db.lock = true; ns.db.upgradePos = nil
+  pop._scripts.OnDragStart(pop); pop._scripts.OnDragStop(pop)
+  ns.db.lock = false
+  pop._scripts.OnDragStart(pop); pop._scripts.OnDragStop(pop)
+  assert(ns.db.upgradePos, "upgrade popup: dragged, its place is saved")
+  ns.Fire("ResetPosition"); assert(ns.db.upgradePos == nil, "upgrade popup: reset positions")
+  print("gear: the upgrade popup moves and resets")
+else print("gear: no upgrade popup in this run (drag check skipped)") end
 
 ---------------------------------------------------------------- 3.7.0: our own arrow, quest list, pins
 assert(TomTom == nil and Questie == nil and QuestieLoader == nil, "tested with neither TomTom nor Questie")

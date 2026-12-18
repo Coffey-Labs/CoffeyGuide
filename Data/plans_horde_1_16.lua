@@ -117,8 +117,8 @@ ns.AddQuestPlan("h_brill", {
 -- Orc / Troll: Valley of Trials (1-5)
 ---------------------------------------------------------------------------
 ns.AddQuestPlan("h_valley_of_trials", {
-  { act = "accept", quest = { "Your Place In The World", 4641 }, npc = "Kaltunk", wp = { DU, 43.3, 68.5, "Kaltunk" } },
-  { act = "turnin", quest = { "Your Place In The World", 4641 }, npc = "Gornek", wp = { DU, 42.1, 68.3, "Gornek (the Den)" } },
+  { act = "accept", quest = { "Your Place in the World", 4641 }, npc = "Kaltunk", wp = { DU, 43.3, 68.5, "Kaltunk" } },
+  { act = "turnin", quest = { "Your Place in the World", 4641 }, npc = "Gornek", wp = { DU, 42.1, 68.3, "Gornek (the Den)" } },
   { act = "accept", quest = { "Cutting Teeth", 788 }, npc = "Gornek", wp = { DU, 42.1, 68.3, "Gornek" } },
   { act = "accept", quest = { "Wayward Weapons", 97279 }, npc = "Gornek", wp = { DU, 42.1, 68.3, "Gornek" } },
   { act = "kill", quest = { "Cutting Teeth", 788 }, text = "Kill 10 Mottled Boars on the valley floor", wp = { DU, 44.5, 65.1, "Mottled Boars" } },
@@ -463,8 +463,8 @@ ns.AddQuestPlan("h_barrens_crossroads", {
   { act = "turnin", quest = { "Ride to Orgrimmar", 6384 }, npc = "Innkeeper Gryshka", races = { "Orc", "Troll" }, wp = { OG, 54.1, 68.4, "Innkeeper Gryshka" } },
   { act = "accept", quest = { "Doras the Wind Rider Master", 6385 }, npc = "Innkeeper Gryshka", races = { "Orc", "Troll" }, wp = { OG, 54.1, 68.4, "Innkeeper Gryshka" } },
   { act = "turnin", quest = { "Doras the Wind Rider Master", 6385 }, npc = "Doras", races = { "Orc", "Troll" }, wp = { OG, 45.1, 63.9, "Doras" } },
-  { act = "accept", quest = { "Return to the Crossroads.", 6386 }, npc = "Doras", races = { "Orc", "Troll" }, wp = { OG, 45.1, 63.9, "Doras" } },
-  { act = "turnin", quest = { "Return to the Crossroads.", 6386 }, npc = "Zargh", races = { "Orc", "Troll" }, wp = { BA, 52.6, 29.8, "Zargh" } },
+  { act = "accept", quest = { "Return to the Crossroads", 6386 }, npc = "Doras", races = { "Orc", "Troll" }, wp = { OG, 45.1, 63.9, "Doras" } },
+  { act = "turnin", quest = { "Return to the Crossroads", 6386 }, npc = "Zargh", races = { "Orc", "Troll" }, wp = { BA, 52.6, 29.8, "Zargh" } },
   { act = "accept", quest = { "A Bundle of Hides", 6361 }, npc = "Jahan Hawkwing", races = { "Tauren" }, wp = { BA, 51.2, 29.1, "Jahan Hawkwing" } },
   { act = "turnin", quest = { "A Bundle of Hides", 6361 }, npc = "Devrak", races = { "Tauren" }, wp = { BA, 51.5, 30.3, "Devrak" } },
   { act = "accept", quest = { "Ride to Thunder Bluff", 6362 }, npc = "Devrak", races = { "Tauren" }, wp = { BA, 51.5, 30.3, "Devrak" } },

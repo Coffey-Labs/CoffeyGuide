@@ -45,6 +45,7 @@ ns.PROFESSIONS["Herbalism"] = {
     "Apothecary Gloves +2 (Horde Serpentbloom quest, Wailing Caverns)",
     "Graverobber's Shovel (Dextren Ward, The Stockade): 10 charges, gathers Grave Moss without Herbalism",
     "Starter quest reward option: 'Wild Harvest' manual teaches Herbalism",
+    "Dec 17: herb nodes give twice as many herbs (not scarce or zone-special ones); Gromsblood, Golden Sansam, Dreamfoil, Mountain Silversage, Plaguebloom, Icecap, Black Lotus, Demonsage and Marefoil have a 1-3% chance of a bonus Black Lotus",
   },
   source = "https://www.icy-veins.com/wow-forever/herbalism-leveling-guide",
 }
@@ -130,7 +131,7 @@ ns.PROFESSIONS["Skinning"] = {
     "275-300 - Horde: Western Plaguelands (Diseased Wolves/Grizzlies), Winterspring | Alliance: Winterspring (Frostsaber Rock), Western Plaguelands.",
   },
   recipes = {
-    "Camp: Camp Chair (skill 20, trainer) - crit chance buff",
+    "Camp: Camp Chair (skill 20, trainer) - crit chance buff; doesn't stack with Leader of the Pack or Moonkin Aura (Dec 17)",
     "Camp: Field Guide (140, Blueprint) - crit + Track Beasts; Trapper's Workbench (300, Blueprint) - crit + a trap",
     "Keen Skinning Knife +3 (quest Unwelcome Guests); Enchant Gloves - Skinning +5 / Advanced Skinning +10",
     "Starter quest reward option: 'Pelt Collecting for Beginners' teaches Skinning",

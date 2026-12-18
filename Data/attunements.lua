@@ -62,7 +62,7 @@ ns.ATTUNEMENTS = {
         wp = { 1453, 73.6, 91.0, "Reginald Windsor" } },
       { quests = { { "The Great Masquerade", 6403 }, { "The Great Masquerade", 99435 } }, lvl = 50, kind = "city",
         during = { "a_dng_brd", "a_winterspring" },
-        text = "Escort Windsor to Bolvar; it fails if he dies. If it does, Squire Rowe at the gate starts it again.",
+        text = "Escort Windsor to Bolvar; it fails if he dies. If it does, Squire Rowe at the gate starts it again. Prestor and Bolvar now stay around longer for the True Masters talk.",
         wp = { 1453, 74.2, 90.3, "Squire Rowe" } },
       { quests = Q("The Dragon's Eye", 6501), lvl = 50, kind = "world", during = { "a_winterspring", "a_final" },
         text = "Take the Fragment of the Dragon's Eye to Haleh in Winterspring: through the Mazthoril cave and the Rune of Mazthoril (elite dragonkin, 56-57). Do it on your Winterspring visit.",

@@ -318,12 +318,32 @@ end
 local popup
 local announced = {}
 
+local function PlacePopup()
+  popup:ClearAllPoints()
+  local p = ns.db.upgradePos
+  if p then popup:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+  else popup:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 220) end
+end
+
 local function CreatePopup()
   local UI = ns.UI
   popup = UI.Panel("CoffeyGuideUpgrade", UIParent, 300, 64)
-  popup:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 220)
+  PlacePopup()
   popup:SetFrameStrata("DIALOG")
   popup:Hide()
+  -- Drag (when not locked) to move it out of the way; the spot is saved account-wide.
+  popup:EnableMouse(true)
+  popup:SetMovable(true); popup:SetClampedToScreen(true); popup:RegisterForDrag("LeftButton")
+  popup:SetScript("OnDragStart", function(self)
+    if ns.db.lock then ns.LockedHint(); return end
+    self:StartMoving()
+  end)
+  popup:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    local p, _, rp, x, y = self:GetPoint()
+    if p then ns.db.upgradePos = { p, rp, x, y } end
+  end)
+  UI.Tooltip(popup, "Bag upgrade", "Drag to move it.")
   popup.icon = UI.Icon(popup, 36); popup.icon:SetPoint("LEFT", 12, 0)
   popup.title = UI.Text(popup, "GameFontNormal"); popup.title:SetPoint("TOPLEFT", popup.icon, "TOPRIGHT", 8, 0)
   popup.title:SetWidth(240)
@@ -382,6 +402,11 @@ function G.ScanBags()
     popup:Show()
   end
 end
+
+ns.On("ResetPosition", function()
+  ns.db.upgradePos = nil
+  if popup then PlacePopup() end
+end)
 
 ---------------------------------------------------------------------------
 -- Quest reward recommendation
