@@ -46,6 +46,7 @@ ns.SPECGUIDES.WARRIOR["Arms"] = {
     "Recklessness, Retaliation and Shield Wall no longer share a cooldown",
     "Swing Rage is normalized to weapon speed; crit auto attacks give double Rage",
     "Victory Rush (level 20) after kills heals 10% max health",
+    "Dec 15: Spearing Strike generates 15 Rage (was a cost of 15) on a 15s cooldown and also deals its bonus vs physical absorb shields; Mortal Strike deals 150% weapon damage (was 100%)",
   },
   source = "https://www.icy-veins.com/wow-forever/arms-warrior-melee-dps-pve-rotation-cooldowns-abilities",
   -- also: https://www.warcrafttavern.com/forever/guides/arms-warrior/ , https://wowhandbook.com/classes/warrior/leveling/
@@ -76,6 +77,7 @@ ns.SPECGUIDES.WARRIOR["Fury"] = {
     "Keep crits coming: Flurry drops off quickly and takes damage with it",
     "Leveling DW: two fast 1H by DPS; 2H Fury: slowest weapon, Overpower on every proc",
     "Leveling: Victory Rush after every kill, Bloodrage at the start of pulls",
+    "Dec 15: Enrage gives +5-25% Physical damage for 12s after you're crit, and a 30% chance of +2-10% after any hit",
   },
   source = "https://www.icy-veins.com/wow-forever/fury-warrior-melee-dps-pve-rotation-cooldowns-abilities",
   -- also: https://www.warcrafttavern.com/forever/guides/fury-warrior/ , https://topbuilds.gg/wow-forever/dps-tier-list/
@@ -126,7 +128,7 @@ ns.SPECGUIDES.PALADIN["Holy"] = {
     "Keep Oath of Light on the tank (single-target heals also heal a second target)",
     "Seal of Light if no other Paladin has it, else Seal of Wisdom; keep the Judgement up",
     "Flash of Light as your main heal (best healing per mana)",
-    "Holy Light on Infusion of Light procs or ahead of known big hits",
+    "Holy Light while Infusion of Light is up (1s faster for 15s) or ahead of known big hits",
     "Light's Vigil before AoE damage, then Holy Shock the same target",
     "Holy Shock when someone may die before a cast lands, or while moving",
     "Lay on Hands only as a last resort (costs all your mana)",
@@ -141,6 +143,7 @@ ns.SPECGUIDES.PALADIN["Holy"] = {
     "Idle: Seal of Righteousness, Judgement, Holy Strike, Consecration, Exorcism",
     "Undead: Cannibalize restores mana in Forever, not only health",
     "Dec 7: Holy Shock heals 20% more and Oath of Light is about 50% stronger",
+    "Dec 15: Holy Shock base healing doubled; Oath of Light costs no mana and adds 600 to Holy Shock, 350 to Flash of Light at 60; Illumination refunds 70%, Light's Vigil costs 20% less",
   },
   source = "https://www.icy-veins.com/wow-forever/holy-paladin-healer-pve-rotation-cooldowns-abilities",
   -- also: https://www.warcrafttavern.com/forever/guides/holy-paladin/ , https://topbuilds.gg/wow-forever/healer-tier-list/
@@ -416,11 +419,12 @@ ns.SPECGUIDES.PRIEST["Discipline"] = {
     "Prayer of Healing heals whichever party you target, pets included",
   },
   tips = {
-    "Power Infusion on your best caster, or yourself in emergencies",
+    "Power Infusion on your best caster: you always get it too, and it boosts your Power Word: Shield (Dec 15)",
     "Meditation keeps 50% mana regen while casting",
     "Fade sheds twice the threat; Renew from several Priests now stacks",
     "Mouseover healing is built in: Options > Combat",
     "Dec 11: Power Word: Shield ranks 1-9 absorb 7-30% more (rank 10 unchanged)",
+    "Dec 15: Soul Warding cuts Power Word: Shield's cost by 60% (was 15%); Penance base healing doubled",
   },
   source = "https://www.warcrafttavern.com/forever/guides/discipline-priest/",
   -- also: https://www.icy-veins.com/wow-forever/discipline-priest-healer-pve-rotation-cooldowns-abilities
@@ -579,6 +583,7 @@ ns.SPECGUIDES.SHAMAN["Restoration"] = {
     "Water Shield procs mana from healing crits",
     "Place Mana Tide Totem where other healers benefit",
     "Nature's Swiftness + Healing Wave for emergencies; Tremor Totem vs fear",
+    "Dec 15: Riptide has an 8s cooldown (was 12), ticks on cast and adds 50% to Chain Heal; Purification also speeds Healing Wave and Chain Heal by up to 0.5s; Tidal Focus up to 10%; Mana Tide gives 25% more",
   },
   source = "https://www.warcrafttavern.com/forever/guides/restoration-shaman/",
   -- also: https://www.icy-veins.com/wow-forever/restoration-shaman-healer-pve-rotation-cooldowns-abilities
@@ -613,6 +618,7 @@ ns.SPECGUIDES.MAGE["Arcane"] = {
     "Polymorph extra mobs, Remove Lesser Curse dangerous curses",
     "Leveling: Arcane to 39 (wand + free Missiles), then respec Frost at 40",
     "Dec 11: Mana Shield ranks 1-4 absorb 20% more, Fire/Frost Ward ranks 1-3 30% more",
+    "Dec 17: Arcane Wrath now benefits from Arcane Subtlety and the Gnome racial Eureka!; Counterspell from Arcane Subtlety",
   },
   source = "https://www.warcrafttavern.com/forever/guides/arcane-mage/",
   -- also: https://www.icy-veins.com/wow-forever/arcane-mage-ranged-dps-pve-rotation-cooldowns-abilities
@@ -673,6 +679,7 @@ ns.SPECGUIDES.MAGE["Frost"] = {
     "Ice Block clears DoTs, diseases and bleeds",
     "Drink while waiting for respawns, not between every pull",
     "Dec 11: Ice Barrier ranks 1-2 absorb 20% more, rank 3 10% more (rank 4 unchanged)",
+    "Dec 14: Winter's Chill's chance scales with the Frostbolt's cast time, so downranked Frostbolts no longer stack it faster",
   },
   source = "https://www.icy-veins.com/wow-forever/frost-mage-ranged-dps-pve-rotation-cooldowns-abilities",
   -- also: https://www.warcrafttavern.com/forever/guides/frost-mage/ , https://wowhandbook.com/classes/mage/leveling/
@@ -773,6 +780,7 @@ ns.SPECGUIDES.WARLOCK["Destruction"] = {
     "Firestone is now a weapon imbue that stacks with Wizard Oil",
     "Curse of Recklessness only lowers armor now; Elements covers all magic",
     "Hellfire burns you too and can pull mobs off the tank",
+    "Dec 17: Rain of Fire's channel no longer speeds up with Haste",
   },
   source = "https://www.warcrafttavern.com/forever/guides/destruction-warlock/",
   -- also: https://www.icy-veins.com/wow-forever/destruction-warlock-ranged-dps-pve-rotation-cooldowns-abilities , https://topbuilds.gg/wow-forever/dps-tier-list/

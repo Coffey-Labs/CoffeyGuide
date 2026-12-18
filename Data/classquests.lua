@@ -521,11 +521,11 @@ ns.AddSteps{
     wp = { { SW, 49.5, 44.6, "High Priestess Laurena" } },
     source = WH .. "priest/quests/" },
 
-  { id = "c_pri_dw20", min = 20, max = 20, title = "Priest: A Lack of Fear",
+  { id = "c_pri_dw20", min = 20, max = 20, title = "Priest: Chastise",
     zone = "Ironforge", map = IF, kind = "class",
-    text = "Speak to High Priest Rohan in Ironforge for Fear Ward (A Lack of Fear).",
+    text = "Speak to High Priest Rohan in Ironforge for Chastise (Fear Ward is baseline in Forever).",
     races = { "Dwarf" }, classes = { "PRIEST" },
-    quests = { { "A Lack of Fear", 5641 } },
+    quests = { { "Chastise", 5641 } },
     wp = { { IF, 24.7, 8.2, "High Priest Rohan" } },
     source = WH .. "priest/quests/" },
 
