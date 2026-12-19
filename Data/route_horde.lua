@@ -403,7 +403,7 @@ ns.AddSteps{
 
   { id = "h_dungeon_maraudon", min = 45, max = 52,
     title = "Maraudon", zone = "Desolace", map = 1443, kind = "dungeon",
-    text = "Western Desolace: through the Valley of Spears into the cave below the Maraudon cliffs (45-52). In Forever its quest Rot and Regret is unlocked through the Shen'dralas pylon chain (Mithera > Woodwyrd).",
+    text = "Western Desolace: through the Valley of Spears into the cave below the Maraudon cliffs (45-52). In Forever its quest Rot and Regret is unlocked through the Shen'dralas pylon chain (Mithera > Woodwyrd). Shadowshard Fragments drop for everyone in the group (Dec 18).",
     faction = "Horde", optional = true,
     wp = { { 1443, 29.1, 62.5, "Maraudon entrance" } },
     source = FDJ },

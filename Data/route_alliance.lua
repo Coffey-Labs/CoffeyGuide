@@ -471,7 +471,7 @@ ns.AddSteps{
   },
   { id = "a_dng_maraudon", min = 45, max = 52,
     title = "Maraudon", zone = "Desolace", map = 1443, kind = "dungeon",
-    text = "Western Desolace: through the Valley of Spears into the cave below the cliffs. Talendria and Keeper Marandis (Nijel's Point), Archmage Tervosh (Theramore), Willow, and Woodwyrd in Shen'dralas (new Rot and Regret).",
+    text = "Western Desolace: through the Valley of Spears into the cave below the cliffs. Talendria and Keeper Marandis (Nijel's Point), Archmage Tervosh (Theramore), Willow, and Woodwyrd in Shen'dralas (new Rot and Regret). Shadowshard Fragments drop for everyone in the group (Dec 18).",
     faction = "Alliance", optional = true, any = true,
     quests = { { "Shadowshard Fragments", 7070 }, { "Vyletongue Corruption", 7041 }, { "Twisted Evils", 7028 }, { "Legends of Maraudon", 7044 }, { "Corruption of Earth and Seed", 7065 }, { "Rot and Regret", 93404 } },
     wp = { { 1443, 29.1, 62.5, "Maraudon entrance" } },
