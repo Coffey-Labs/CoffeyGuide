@@ -234,20 +234,20 @@ ns.AddSteps{
   { id = "m_paladin_warhorse_a", min = 40, max = 60, kind = "mount", optional = true, faction = "Alliance", classes = { "PALADIN" },
     zone = "Stormwind City", map = 1453,
     title = "Warhorse: Tome of Nobility",
-    text = "Free level-40 mount, no riding fee: The Tome of Nobility from Duthorian Rall (Cathedral of Light). Dwarves can also start it with Tiza Battleforge in Ironforge's Mystic Ward. If Apprentice Riding is missing after the quests, mount the Warhorse once (Dec 8 fix).",
+    text = "Free level-40 mount, no riding fee: The Tome of Nobility from Duthorian Rall (Cathedral of Light). Dwarves can also start it with Tiza Battleforge in Ironforge's Mystic Ward. If Apprentice Riding is missing after the quests, Lord Grayson Shadowbreaker (Cathedral of Light) teaches it free (Dec 18).",
     quests = { { "The Tome of Nobility" } },
     wp = { { 1453, 50.5, 47.5, "Duthorian Rall" }, { 1455, 27.6, 12.2, "Tiza Battleforge" } },
     source = WH .. "/classes/paladin/quests/" },
 
   { id = "m_paladin_warhorse_h", min = 40, max = 60, kind = "mount", optional = true, faction = "Horde", classes = { "PALADIN" },
     title = "Forsaken Warhorse",
-    text = "Forsaken Paladins have their own free mount quests (no riding fee). Sources have not confirmed the level-40 giver yet: ask your Paladin trainer at 40. If Apprentice Riding is missing after the quests, mount the Warhorse once (Dec 8 fix).",
+    text = "Forsaken Paladins have their own free mount quests (no riding fee). Sources have not confirmed the level-40 giver yet: ask your Paladin trainer at 40. If Apprentice Riding is missing after the quests, Danitha Morr at Bandarion Keep (Tirisfal) teaches it free (Dec 18).",
     source = WH .. "/gold/" },
 
   { id = "m_warlock_felsteed", min = 40, max = 60, kind = "mount", optional = true, classes = { "WARLOCK" },
     zone = "The Barrens", map = 1413,
     title = "Felsteed: Strahad Farsan",
-    text = "Free level-40 mount: your Warlock trainer sends you to Strahad Farsan in Ratchet for Summon Felsteed. If riding skill is missing after the quest, summon the Felsteed once (Nov 9 and Dec 8 fixes).",
+    text = "Free level-40 mount: your Warlock trainer sends you to Strahad Farsan in Ratchet for Summon Felsteed. If Apprentice Riding is missing after the quest, Zevrost (Cleft of Shadow, Orgrimmar) or Ursula Deline (Slaughtered Lamb, Stormwind) teaches it free (Dec 18).",
     quests = { { "Summon Felsteed" } },
     wp = { { 1413, 62.6, 35.5, "Strahad Farsan" } },
     source = WH .. "/classes/warlock/quests/" },
@@ -299,7 +299,7 @@ ns.AddSteps{
 
   { id = "x_camping", min = 5, max = 60, kind = "extra", optional = true,
     title = "Camping buffs",
-    text = "Sit or craft at a campfire for 1 min to get every camp buff (1 hour). Each player adds one object from their profession (unlocked at skill 20). Buffs don't stack with matching class buffs. Not allowed in capitals.",
+    text = "Sit or craft at a campfire for 1 min to get every camp buff (1 hour). Each player adds one object from their profession (unlocked at skill 20). A matching class buff (e.g. Blessing of Wisdom over Mana Well) pauses the camp buff, which comes back when the class buff ends (Dec 18). Not allowed in capitals.",
     source = WH .. "/professions/camping/" },
 
   { id = "x_sleepingbag_h", min = 14, max = 32, kind = "extra", optional = true, faction = "Horde",
