@@ -1379,6 +1379,144 @@ do
   print("spell ranks: best rank moves up, kept low ranks stay, waits for combat and cursor")
 end
 
+---------------------------------------------------------------- 3.8.0: new spells on the action bars
+do
+  -- Tab 1 General (professions, racials), tab 2 your class.
+  local BOOK = { { "Cooking", 2550, "Apprentice", 1 }, { "Frostbolt", 116, "Rank 1", 2 }, { "Fireball", 133, "Rank 1", 2 } }
+  local ACTIONS = { [1] = { "spell", 133 }, [2] = { "spell", 116 }, [4] = { "macro", 1 } }
+  local NAMES = { [2550] = "Cooking", [116] = "Frostbolt", [205] = "Frostbolt", [133] = "Fireball", [1459] = "Arcane Intellect",
+    [2136] = "Fire Blast", [118] = "Polymorph", [7302] = "Frost Armor", [3561] = "Teleport: Stormwind", [5143] = "Arcane Missiles",
+    [168] = "Frost Armor", [71] = "Defensive Stance", [10] = "Blizzard" }
+  local CURSOR
+  local function tabs() local a, b = 0, 0; for _, e in ipairs(BOOK) do if e[4] == 1 then a = a + 1 else b = b + 1 end end; return a, b end
+  table.sort(BOOK, function(x, y) return x[4] < y[4] end)
+  GetNumSpellTabs = function() return 2 end
+  GetSpellTabInfo = function(t) local a, b = tabs(); if t == 1 then return "General", "", 0, a end; return "Fire", "", a, b end
+  GetSpellBookItemName = function(i) return BOOK[i][1], BOOK[i][3] end
+  GetSpellBookItemInfo = function(i) return "SPELL", BOOK[i][2] end
+  GetSpellInfo = function(id) return NAMES[id] end
+  GetActionInfo = function(slot) local a = ACTIONS[slot]; if a then return a[1], a[2] end end
+  PickupSpell = function(id) CURSOR = { "spell", id } end
+  PlaceAction = function(slot) local old = ACTIONS[slot]; ACTIONS[slot] = CURSOR; CURSOR = old end
+  ClearCursor = function() CURSOR = nil end
+  GetCursorInfo = function() if CURSOR then return CURSOR[1], CURSOR[2] end end
+  local function learn(name, id, rank, tab)
+    BOOK[#BOOK + 1] = { name, id, rank, tab or 2 }
+    table.sort(BOOK, function(x, y) return x[4] < y[4] end)
+  end
+  local R = ns.SpellRanks
+  R._reset(); R.Check()
+  -- A new spell goes on the first empty button of the main bar.
+  learn("Arcane Intellect", 1459, "Rank 1")
+  fire("LEARNED_SPELL_IN_TAB", 1459, 2); fire("SPELLS_CHANGED")
+  assert(ACTIONS[3] and ACTIONS[3][2] == 1459, "new spell: first empty button")
+  assert(ACTIONS[4][1] == "macro" and CURSOR == nil, "the macro stays, nothing on the cursor")
+  -- A new rank of something you have is not a new spell (and its button moves up instead).
+  learn("Frostbolt", 205, "Rank 2")
+  fire("LEARNED_SPELL_IN_TAB", 205, 2); fire("SPELLS_CHANGED")
+  assert(ACTIONS[2][2] == 205 and not ACTIONS[5], "a new rank isn't a new button")
+  -- Two at once (a trainer visit): next empty buttons, in spellbook order, skipping used ones.
+  learn("Fire Blast", 2136, "Rank 1"); learn("Polymorph", 118, "Rank 1")
+  fire("LEARNED_SPELL_IN_TAB", 2136, 2); fire("LEARNED_SPELL_IN_TAB", 118, 2); fire("SPELLS_CHANGED")
+  assert(ACTIONS[5][2] == 2136 and ACTIONS[6][2] == 118, "two new spells: the next two empty buttons")
+  -- Professions and racials (General) stay off the bars.
+  learn("First Aid", 3273, "Apprentice", 1); NAMES[3273] = "First Aid"
+  fire("LEARNED_SPELL_IN_TAB", 3273, 1); fire("SPELLS_CHANGED")
+  assert(not ACTIONS[7], "a profession isn't put on a bar")
+  -- Already on a bar (you dragged it there first, any rank): left alone.
+  ACTIONS[20] = { "spell", 7302 }
+  learn("Frost Armor", 168, "Rank 1")
+  fire("LEARNED_SPELL_IN_TAB", 168, 2); fire("SPELLS_CHANGED")
+  assert(not ACTIONS[7], "already on a bar: not added again")
+  -- On the stance bar (stances, forms, auras): no button.
+  GetNumShapeshiftForms = function() return 1 end
+  GetShapeshiftFormInfo = function() return "icon", false, true, 71 end
+  learn("Defensive Stance", 71, "")
+  fire("LEARNED_SPELL_IN_TAB", 71, 2); fire("SPELLS_CHANGED")
+  assert(not ACTIONS[7], "a stance stays on the stance bar")
+  GetNumShapeshiftForms, GetShapeshiftFormInfo = nil, nil
+  -- In combat: after the fight. Cursor busy: when it's free.
+  local inCombat = true
+  InCombatLockdown = function() return inCombat end
+  learn("Teleport: Stormwind", 3561, "")
+  fire("LEARNED_SPELL_IN_TAB", 3561, 2); fire("SPELLS_CHANGED")
+  assert(not ACTIONS[7] and R._fresh(), "in combat: it waits")
+  CURSOR = { "item", 6948 }
+  inCombat = false; fire("PLAYER_REGEN_ENABLED")
+  assert(not ACTIONS[7] and R._fresh(), "dragging something: still waiting")
+  CURSOR = nil; fire("CURSOR_CHANGED")
+  assert(ACTIONS[7] and ACTIONS[7][2] == 3561 and not R._fresh(), "after combat, cursor free: placed")
+  InCombatLockdown = function() return false end
+  -- Stance or form bar showing (a warrior's, a druid in cat form): the spell goes on that bar.
+  GetBonusBarOffset = function() return 1 end
+  learn("Arcane Missiles", 5143, "Rank 1")
+  fire("LEARNED_SPELL_IN_TAB", 5143, 2); fire("SPELLS_CHANGED")
+  assert(ACTIONS[73] and ACTIONS[73][2] == 5143 and not ACTIONS[8], "bonus bar 1: slots 73-84")
+  GetBonusBarOffset = nil
+  -- Early spellbook updates after login (no "learned" from the client) aren't new spells; later ones are.
+  R._reset(); R._login(T); R.Check()
+  learn("Blizzard", 10, "Rank 1")
+  fire("SPELLS_CHANGED")
+  assert(not ACTIONS[8] and not R._fresh(), "spellbook filling in at login: nothing placed")
+  R._login(T - 30); fire("SPELLS_CHANGED")
+  assert(not ACTIONS[8] and not R._fresh(), "and not later either, once login has settled")
+  NAMES[6143] = "Frost Ward"; learn("Frost Ward", 6143, "Rank 1")
+  fire("SPELLS_CHANGED")
+  assert(ACTIONS[8] and ACTIONS[8][2] == 6143, "well after login: a new spell, even without the event")
+  -- The spellbook catching up (a slow load, a spec swap): several at once with no word from the client.
+  for i, n in ipairs({ "Ice Block", "Cold Snap", "Ice Barrier", "Evocation" }) do NAMES[90000 + i] = n; learn(n, 90000 + i, "") end
+  fire("SPELLS_CHANGED")
+  assert(not ACTIONS[9] and not R._fresh(), "a burst of unannounced spells: none placed")
+  -- Once only: a spell you took off the bar stays off when you relearn it (respec, spec swap).
+  ACTIONS[8] = nil
+  BOOK[#BOOK + 1] = nil
+  for i = #BOOK, 1, -1 do if BOOK[i][2] == 6143 then table.remove(BOOK, i) end end
+  fire("SPELLS_CHANGED")
+  learn("Frost Ward", 6143, "Rank 1")
+  fire("LEARNED_SPELL_IN_TAB", 6143, 2); fire("SPELLS_CHANGED")
+  assert(not ACTIONS[8], "relearned: not put back")
+  assert(ns.char.spellsSeen["Frost Ward"], "remembered per character")
+  -- Learned another rank while it waited for combat: the best rank goes on.
+  InCombatLockdown = function() return true end
+  NAMES[1463] = "Mana Shield"; NAMES[8494] = "Mana Shield"
+  learn("Mana Shield", 1463, "Rank 1")
+  fire("LEARNED_SPELL_IN_TAB", 1463, 2); fire("SPELLS_CHANGED")
+  learn("Mana Shield", 8494, "Rank 2")
+  fire("LEARNED_SPELL_IN_TAB", 8494, 2); fire("SPELLS_CHANGED")
+  InCombatLockdown = function() return false end; fire("PLAYER_REGEN_ENABLED")
+  assert(ACTIONS[8] and ACTIONS[8][2] == 8494, "the rank you have now, not the one you had then")
+  -- A full bar: says so. Extra bars you have shown are used before that.
+  for slot = 1, 12 do ACTIONS[slot] = ACTIONS[slot] or { "macro", 2 } end
+  -- An extra bar a bar add-on hid (shown, but not visible): not used.
+  MultiBarBottomLeft = { IsShown = function() return true end, IsVisible = function() return false end }
+  NAMES[2948] = "Scorch"; learn("Scorch", 2948, "Rank 1")
+  fire("LEARNED_SPELL_IN_TAB", 2948, 2); fire("SPELLS_CHANGED")
+  assert(not ACTIONS[61], "hidden extra bar: not used")
+  MultiBarBottomLeft = { IsShown = function() return true end, IsVisible = function() return true end }
+  NAMES[1449] = "Arcane Explosion"; learn("Arcane Explosion", 1449, "Rank 1")
+  fire("LEARNED_SPELL_IN_TAB", 1449, 2); fire("SPELLS_CHANGED")
+  assert(ACTIONS[61] and ACTIONS[61][2] == 1449, "main bar full: the bottom left bar you have shown")
+  MultiBarBottomLeft = nil
+  NAMES[543] = "Fire Ward"; learn("Fire Ward", 543, "Rank 1")
+  fire("LEARNED_SPELL_IN_TAB", 543, 2); fire("SPELLS_CHANGED")
+  assert(not R._fresh(), "no room: dropped with a message")
+  -- Setting off: nothing placed.
+  ACTIONS[12] = nil
+  ns.db.newSpells = false
+  NAMES[122] = "Frost Nova"; learn("Frost Nova", 122, "Rank 1")
+  fire("LEARNED_SPELL_IN_TAB", 122, 2); fire("SPELLS_CHANGED")
+  assert(not ACTIONS[12], "setting off: left alone")
+  ns.db.newSpells = true
+  -- Passives in the old spellbook API are left out.
+  IsPassiveSpell = function(i) return BOOK[i][2] == 543 end
+  assert(#R.Spellbook() == #BOOK - 1, "old API: passives skipped")
+  IsPassiveSpell = nil
+  GetNumSpellTabs, GetSpellTabInfo, GetSpellBookItemName, GetSpellBookItemInfo, GetSpellInfo = nil, nil, nil, nil, nil
+  GetActionInfo, PickupSpell, PlaceAction, ClearCursor, GetCursorInfo = nil, nil, nil, nil, nil
+  R._reset()
+  print("new spells: first empty button once per character, skips ranks/professions/stances/passives/ones on bars, waits for combat and cursor")
+end
+
 -- /cguide perf: times what runs and reports it.
 SlashCmdList.COFFEYGUIDE("perf 30")
 assert(ns.perfState.on, "measuring")

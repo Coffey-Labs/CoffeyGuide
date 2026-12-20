@@ -32,6 +32,8 @@ uses that name and the `/fg` command.
   objective you still need. Mob tooltips name the quest objective a mob counts for.
 - **New spell ranks on your action bars**: when you learn a new rank, buttons that had your
   best rank move up to it after combat. Buttons kept on a lower rank on purpose stay put.
+- **New spells on your action bars**: a spell you didn't have goes on the first empty button of
+  the bar you see (then any extra bars you have shown), unless it's already on a bar.
 - **Spawn dots** (with the QuestieDB addon enabled; Questie itself can stay off): a dot for
   every spawn of the mobs, objects and item drops your open objectives need, a shaded area over
   each group of them, and the nearest ones on the minimap. Click a dot for the arrow.

@@ -1,8 +1,10 @@
 -- Coffey's Leveling Guide spell ranks: when you learn a new rank of a spell, the action bar
 -- buttons that had your best rank move up to the new one. Buttons you keep on a lower rank on
 -- purpose (a cheap rank 1 Frostbolt to slow, a small Heal) are left alone, and so are macros and
--- items. Action bars can't change in combat: it waits until the fight ends, and until nothing is
--- on the cursor.
+-- items. A spell this character has never had goes on the first empty button of the bar you see
+-- (then any extra bars you have shown), unless it's already on a bar: once, so one you take off
+-- stays off after a respec or a spec swap. Action bars can't change in
+-- combat: it waits until the fight ends, and until nothing is on the cursor.
 local ADDON, ns = ...
 
 local R = {}
@@ -11,6 +13,13 @@ ns.SpellRanks = R
 local MAX_SLOT = 180
 local best         -- name -> { id, rank, index } of your best rank, as of the last look
 local pending      -- { old id -> new id } waiting for combat or the cursor to clear
+local fresh        -- { id -> spell } new spells waiting for a button
+local learned = {} -- spell IDs the client said you just learned
+local maybe = {}   -- { id -> spell } new to the spellbook, not (yet) confirmed as just learned
+local loginAt      -- GetTime() at login: early spellbook updates aren't new spells
+local holdFresh    -- a moment's wait, so a new stance or form reaches the stance bar first
+local SETTLE = 10
+local RESYNC = 3   -- more unannounced "new" spells than this at once: the spellbook catching up
 
 local function RankOf(sub)
   return tonumber(type(sub) == "string" and sub:match("(%d+)") or "") or 0
@@ -46,7 +55,7 @@ function R.Spellbook()
             local name = it.name or SpellName(it.spellID)
             local rank = RankOf(it.subName)
             if rank == 0 then rank = SpellRank(it.spellID) end
-            if name then out[#out + 1] = { name = name, id = it.spellID, rank = rank, index = i } end
+            if name then out[#out + 1] = { name = name, id = it.spellID, rank = rank, index = i, line = line } end
           end
         end
       end
@@ -61,7 +70,11 @@ function R.Spellbook()
           local kind, sid = GetSpellBookItemInfo(i, "spell")
           if kind == "SPELL" then id = sid end
         end
-        if name and id then out[#out + 1] = { name = name, id = id, rank = RankOf(sub), index = i } end
+        if id and ((IsPassiveSpell and IsPassiveSpell(i, "spell"))
+            or (C_Spell and C_Spell.IsSpellPassive and C_Spell.IsSpellPassive(id))) then
+          id = nil
+        end
+        if name and id then out[#out + 1] = { name = name, id = id, rank = RankOf(sub), index = i, line = tab } end
       end
     end
   end
@@ -123,12 +136,104 @@ function R.Apply(moves)
   return changed
 end
 
+-- The buttons a new spell can go on, in order: the main bar as you see it now (its page, or your
+-- stance or form bar), then the extra bars you have shown.
+local EXTRA = { { "MultiBarBottomLeft", 61 }, { "MultiBarBottomRight", 49 }, { "MultiBarRight", 25 }, { "MultiBarLeft", 37 } }
+function R.OpenSlots()
+  local page = GetActionBarPage and GetActionBarPage() or 1
+  local bonus = GetBonusBarOffset and GetBonusBarOffset() or 0
+  if page == 1 and bonus > 0 then page = (NUM_ACTIONBAR_PAGES or 6) + bonus end
+  local firsts = { (page - 1) * 12 + 1 }
+  for _, b in ipairs(EXTRA) do
+    local f = _G[b[1]]
+    -- IsVisible: bar add-ons tuck these frames under a hidden parent and keep them "shown".
+    local seen = f and (f.IsVisible and f:IsVisible() or (not f.IsVisible and f.IsShown and f:IsShown()))
+    if seen and b[2] ~= firsts[1] then firsts[#firsts + 1] = b[2] end
+  end
+  local out = {}
+  for _, first in ipairs(firsts) do
+    for slot = first, first + 11 do
+      if not GetActionInfo(slot) then out[#out + 1] = slot end
+    end
+  end
+  return out
+end
+
+-- Spells on the stance bar (stances, forms, auras) don't need a button.
+local function OnStanceBar(name)
+  if not (GetNumShapeshiftForms and GetShapeshiftFormInfo) then return false end
+  for i = 1, GetNumShapeshiftForms() or 0 do
+    local id = select(4, GetShapeshiftFormInfo(i))
+    if id and SpellName(id) == name then return true end
+  end
+  return false
+end
+
+-- Names of the spells on any button, any rank.
+local function OnBars()
+  local on = {}
+  for slot = 1, MAX_SLOT do
+    local kind, id = GetActionInfo(slot)
+    if kind == "spell" and id then
+      local name = SpellName(id)
+      if name then on[name] = true end
+    end
+  end
+  return on
+end
+
+-- Put new spells on empty buttons: { [id] = spell }. Returns how many.
+function R.Place(spells)
+  local list = {}
+  for _, s in pairs(spells) do list[#list + 1] = s end
+  table.sort(list, function(a, b) return (a.index or 0) < (b.index or 0) end)
+  local on, open, placed, full = OnBars(), R.OpenSlots(), {}, {}
+  for _, s in ipairs(list) do
+    -- Learned another rank while it waited: the best one goes on.
+    s = best and best[s.name] or s
+    if not on[s.name] and not OnStanceBar(s.name) then
+      local slot = open[1]
+      local done = false
+      if slot and Pickup(s) then
+        if not GetCursorInfo or GetCursorInfo() == "spell" then
+          PlaceAction(slot)
+          table.remove(open, 1)
+          on[s.name] = true
+          placed[#placed + 1] = s.name
+          done = true
+        end
+        if ClearCursor then ClearCursor() end
+      end
+      if not done then full[#full + 1] = s.name end
+    end
+  end
+  if #placed > 0 then ns.Print(("Added to your action bars: %s."):format(table.concat(placed, ", "))) end
+  if #full > 0 then
+    ns.Print(("Couldn't put %s on your action bars (no empty button?): drag it from your spellbook."):format(table.concat(full, ", ")))
+  end
+  return #placed
+end
+
+-- Bars taken over (a vehicle, mind control, a quest's own bar): wait, or the spell lands there.
+local function BarsTakenOver()
+  return (HasOverrideActionBar and HasOverrideActionBar()) or (HasVehicleActionBar and HasVehicleActionBar())
+    or (IsPossessBarVisible and IsPossessBarVisible()) or false
+end
+
 local function TryPending()
   if pending and ns.db and ns.db.rankUp == false then pending = nil end
-  if not pending or not CanChange() then return end
-  local moves = pending
-  pending = nil
-  R.Apply(moves)
+  if fresh and ns.db and ns.db.newSpells == false then fresh = nil end
+  if not (pending or fresh) or not CanChange() then return end
+  if pending then
+    local moves = pending
+    pending = nil
+    R.Apply(moves)
+  end
+  if fresh and not holdFresh and not BarsTakenOver() then
+    local spells = fresh
+    fresh = nil
+    R.Place(spells)
+  end
 end
 
 -- Look at the spellbook again: anything whose best rank went up moves its buttons along.
@@ -136,6 +241,51 @@ end
 -- over a best rank that had a rank number.
 function R.Check()
   local now, ids = Best()
+  -- A spell this character has never had (no rank of it, by name, remembered across sessions),
+  -- from your class's tabs (not General, which holds professions and racials). It counts when
+  -- the client says you learned it, or when it shows up well after login. Several at once with
+  -- no word from the client is the spellbook catching up (a slow load, a spec swap): none count.
+  local seen = R.Seen()
+  local settled = loginAt and GetTime and GetTime() - loginAt >= SETTLE
+  local wanted = best and seen and ns.db and ns.db.newSpells ~= false
+  local added, told, untold = false, {}, {}
+  if seen then
+    for name, s in pairs(now) do
+      if not seen[name] and not maybe[s.id] then
+        if wanted and (s.line or 1) > 1 then
+          if learned[s.id] then told[#told + 1] = s
+          elseif settled then untold[#untold + 1] = s
+          else maybe[s.id] = s end -- the client's word may come a moment later
+        else
+          seen[name] = true
+        end
+      end
+    end
+    for id, s in pairs(maybe) do
+      if not ids[id] then
+        maybe[id] = nil
+      elseif learned[id] then
+        told[#told + 1] = s
+        maybe[id] = nil
+      elseif settled then
+        seen[s.name] = true -- never confirmed: part of the login fill-in
+        maybe[id] = nil
+      end
+    end
+    if #untold > RESYNC then
+      for _, s in ipairs(untold) do seen[s.name] = true end
+      untold = {}
+    end
+    for _, list in ipairs({ told, untold }) do
+      for _, s in ipairs(list) do
+        seen[s.name] = true
+        fresh = fresh or {}
+        fresh[s.id] = s
+        added = true
+      end
+    end
+    for id in pairs(learned) do if ids[id] and not maybe[id] then learned[id] = nil end end
+  end
   if best and ns.db and ns.db.rankUp ~= false then
     for name, s in pairs(now) do
       local was = best[name]
@@ -148,7 +298,19 @@ function R.Check()
     end
   end
   best, known = now, ids
+  if added then holdFresh = true end
   TryPending()
+  if added then
+    local function go() holdFresh = nil; TryPending() end
+    if C_Timer and C_Timer.After then C_Timer.After(1, go) else go() end
+  end
+end
+
+-- Names of every spell this character has had, saved per character.
+function R.Seen()
+  if not ns.char then return nil end
+  ns.char.spellsSeen = ns.char.spellsSeen or {}
+  return ns.char.spellsSeen
 end
 
 local queued = false
@@ -160,17 +322,33 @@ local function Queue()
 end
 
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB", "PLAYER_REGEN_ENABLED", "CURSOR_CHANGED" }) do
+for _, e in ipairs({ "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB", "LEARNED_SPELL_IN_SKILL_LINE", "PLAYER_REGEN_ENABLED",
+                    "CURSOR_CHANGED", "UPDATE_OVERRIDE_ACTIONBAR", "UPDATE_VEHICLE_ACTIONBAR", "UPDATE_POSSESS_BAR" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
 ns.PerfFrame("SpellRanks", ev)
-ev:SetScript("OnEvent", function(_, event)
+ev:SetScript("OnEvent", function(_, event, id)
   if not ns.db then return end
-  if event == "PLAYER_REGEN_ENABLED" or event == "CURSOR_CHANGED" then TryPending() else Queue() end
+  if event == "LEARNED_SPELL_IN_TAB" or event == "LEARNED_SPELL_IN_SKILL_LINE" then
+    if type(id) == "number" then learned[id] = true end
+    Queue()
+  elseif event == "SPELLS_CHANGED" then Queue()
+  else TryPending() end
 end)
 
-ns.On("Login", function() best, known = Best() end)
+ns.On("Login", function()
+  best, known = Best()
+  loginAt = GetTime and GetTime() or 0
+  -- What you have now isn't new (the first login with this version, too).
+  local seen = R.Seen()
+  if seen then for name in pairs(best) do seen[name] = true end end
+end)
 
 -- For tests.
-function R._reset() best, pending, known = nil, nil, {} end
+function R._reset()
+  best, pending, fresh, known, learned, maybe, loginAt, holdFresh = nil, nil, nil, {}, {}, {}, nil, nil
+  if ns.char then ns.char.spellsSeen = nil end
+end
 function R._pending() return pending end
+function R._fresh() return fresh end
+function R._login(t) loginAt = t end
