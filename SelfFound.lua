@@ -168,9 +168,82 @@ function SF.Gettable(source)
   return false, prof, skill
 end
 
--- For a gear list entry: a note for the Gear tab, and the first alternative Self-Found can get when
--- the pick itself needs a profession you don't have. Alternatives carry no source of their own;
--- one is known when it's a main pick elsewhere in the gear data (ns.GEAR_SOURCE, every class).
+-- Where an alternative comes from. The gear data's own source when the item is a main pick
+-- somewhere (ns.GEAR_SOURCE, every class), else QuestieDB's item record, read live through its
+-- public API when it's installed (never copied into this addon): a quest reward your race can get,
+-- a vendor on your side, NPC drops, then containers. An item QuestieDB knows but has no source for
+-- is most likely crafted. Returns a source string ("Quest: ...", "Vendor: ...", "Drop: ...",
+-- "Container: ...", "Crafted or unknown source"), or nil when there's nothing to go on.
+local MANY_DROPS = 25   -- more NPCs than this: a world drop
+local altCache = {}
+
+local function RaceAllowed(mask)
+  if type(mask) ~= "number" or mask == 0 then return true end
+  local id = UnitRace and select(3, UnitRace("player"))
+  if type(id) ~= "number" or id < 1 then return true end
+  return math.floor(mask / 2 ^ (id - 1)) % 2 == 1
+end
+
+local function SideAllowed(friendly)
+  if type(friendly) ~= "string" or friendly == "" then return true end
+  local f = ns.player.faction
+  return not f or friendly:find(f:sub(1, 1), 1, true) ~= nil
+end
+
+local function FromQuestie(id)
+  local S = ns.Spawns
+  local lib = S and S.Available() and S.Lib()
+  if not lib then return nil end
+  local I, Q, N, O = lib.Item, lib.Quest, lib.Npc, lib.Object
+  local function list(v) return type(v) == "table" and v or {} end
+  for _, q in ipairs(list(S.Call(I, "questRewards", id))) do
+    if RaceAllowed(S.Call(Q, "requiredRaces", q)) then
+      return "Quest: " .. tostring(S.Call(Q, "name", q) or q)
+    end
+  end
+  for _, n in ipairs(list(S.Call(I, "vendors", id))) do
+    if SideAllowed(S.Call(N, "friendlyToFaction", n)) then
+      return "Vendor: " .. tostring(S.Call(N, "name", n) or n)
+    end
+  end
+  local drops = list(S.Call(I, "npcDrops", id))
+  if #drops > MANY_DROPS then return "Drop: world drop (" .. #drops .. " kinds of mob)" end
+  if #drops > 0 then
+    return "Drop: " .. tostring(S.Call(N, "name", drops[1]) or drops[1]) .. (#drops > 1 and (" and " .. (#drops - 1) .. " more") or "")
+  end
+  local objs = list(S.Call(I, "objectDrops", id))
+  if #objs > 0 then return "Container: " .. tostring(S.Call(O, "name", objs[1]) or objs[1]) end
+  if S.Call(I, "name", id) then return "Crafted or unknown source" end
+end
+
+function SF.AltSource(id)
+  if not id then return nil end
+  local src = ns.GEAR_SOURCE and ns.GEAR_SOURCE[id]
+  if src then return src end
+  local c = altCache[id]
+  if c ~= nil then return c or nil end
+  local v = FromQuestie(id)
+  -- Only remembered once QuestieDB has answered: before it loads, ask again next time.
+  if v or (ns.Spawns and ns.Spawns.Available()) then altCache[id] = v or false end
+  return v
+end
+function SF._reset() wipe(altCache) end
+
+-- Gettable by a Self-Found character, for an alternative's source: crafted ones by your own
+-- profession, world drops count but rank last, "unknown" counts as not.
+local function AltRank(src)
+  if not src then return nil end
+  if src == "Crafted or unknown source" then return false end
+  local ok = SF.Gettable(src)
+  if not ok then return false end
+  if src:find("^Drop: world drop") then return 3 end
+  if src:find("^Drop:") or src:find("^Container:") then return 2 end
+  return 1
+end
+
+-- For a gear list entry: a note for the Gear tab, and the best alternative Self-Found can get when
+-- the pick itself needs a profession you don't have: quests, vendors, reputation and your own crafts
+-- first, then named drops, then world drops.
 function SF.GearNote(it)
   local ok, prof, skill, rank = SF.Gettable(it.source)
   if ok == nil then return nil end
@@ -182,13 +255,22 @@ function SF.GearNote(it)
   end
   if ok then return nil end
   local note = ns.C("bad") .. ("Self-Found: needs your own %s%s."):format(prof, skill and (" " .. skill) or "") .. "|r"
-  local unknown = 0
+  local best, bestRank, bestSrc, unknown = nil, nil, nil, 0
   for _, a in ipairs(it.alt or {}) do
-    local src = ns.GEAR_SOURCE and ns.GEAR_SOURCE[a[2]]
-    local aok = SF.Gettable(src)
-    if aok then return note .. "\n" .. ns.C("good") .. "Self-Found pick:|r " .. a[1] .. "  |cff808080" .. src .. "|r", a end
-    if aok == nil then unknown = unknown + 1 end
+    local src = SF.AltSource(a[2])
+    local r = AltRank(src)
+    if r == nil then unknown = unknown + 1
+    elseif r and (not bestRank or r < bestRank) then best, bestRank, bestSrc = a, r, src end
   end
-  if unknown > 0 then return note .. "  |cff808080Check where the alternatives come from.|r" end
-  return note
+  if best then
+    return note .. "\n" .. ns.C("good") .. "Self-Found pick:|r " .. best[1] .. "  |cff808080" .. bestSrc .. "|r", best
+  end
+  if unknown > 0 then
+    local S = ns.Spawns
+    if S and not S.Available() then
+      return note .. "  |cff808080With the QuestieDB addon enabled, the guide can find an alternative you can get.|r"
+    end
+    return note .. "  |cff808080Check where the alternatives come from.|r"
+  end
+  return note .. "  |cff808080None of the alternatives can be had Self-Found either.|r"
 end

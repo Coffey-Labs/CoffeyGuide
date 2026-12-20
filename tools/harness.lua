@@ -1977,7 +1977,49 @@ do
   assert(SF.GearNote(it):find("you can make this"), "your own craft")
   assert(SF.GearNote({ source = "Quest: Voodoo Feathers" }) == nil, "quest rewards need no note")
   ns.profs = {}
-  assert(SF.GearNote({ source = "Crafted: Leatherworking 320", alt = { { "Mystery", 424242 } } }):find("Check where"), "unknown alternatives")
+  local un = SF.GearNote({ source = "Crafted: Leatherworking 320", alt = { { "Mystery", 424242 } } })
+  assert(un:find("Check where") or un:find("QuestieDB addon enabled"), "unknown alternatives")
+  -- Alternatives looked up in QuestieDB (its public API, mocked here).
+  local realRace, realFaction = UnitRace, ns.player.faction
+  UnitRace = function() return "Undead", "Scourge", 5 end
+  ns.player.faction = "Horde"   -- (the vendors below are set up for a Horde character)
+  local NPC = { [600] = { "Alliance Vendor", "A" }, [601] = { "Horde Vendor", "H" }, [7001] = { "Big Ogre" } }
+  local ITEMS = {
+    [9101] = { name = "Quest Helm", questRewards = { 500, 501 } },
+    [9102] = { name = "Vendor Helm", vendors = { 600 }, npcDrops = { 7001 } },
+    [9103] = { name = "World Helm", npcDrops = {} },
+    [9104] = { name = "Crafted Helm" },
+    [9105] = { name = "Horde Helm", vendors = { 600, 601 } },
+  }
+  for i = 1, 30 do ITEMS[9103].npcDrops[i] = 8000 + i end
+  local QUESTS = { [500] = { "Human Only", 1 }, [501] = { "Anyone", 0 } }
+  local function field(t, k) return function(id) local r = t[id]; return r and r[k] end end
+  local realLib = GetLibQuestieDB
+  GetLibQuestieDB = function() return {
+    Item = { name = field(ITEMS, "name"), questRewards = field(ITEMS, "questRewards"), vendors = field(ITEMS, "vendors"),
+             npcDrops = field(ITEMS, "npcDrops"), objectDrops = field(ITEMS, "objectDrops") },
+    Quest = { name = field(QUESTS, 1), requiredRaces = field(QUESTS, 2), objectives = function() end },
+    Npc = { name = field(NPC, 1), friendlyToFaction = field(NPC, 2) }, Object = {} } end
+  ns.Spawns._reset(); SF._reset()
+  ns.GEAR_SOURCE = {}
+  assert(SF.AltSource(9101) == "Quest: Anyone", "a quest reward your race can get (not the Human-only one)")
+  assert(SF.AltSource(9102) == "Drop: Big Ogre", "the other side's vendor is skipped; the drop is next")
+  assert(SF.AltSource(9105) == "Vendor: Horde Vendor", "a vendor on your side")
+  assert(SF.AltSource(9103):find("world drop"), "dropped by everything: a world drop")
+  assert(SF.AltSource(9104) == "Crafted or unknown source", "known item, no source: probably crafted")
+  ns.profs = {}
+  local craft = { source = "Crafted: Blacksmithing 300", alt = { { "World Helm", 9103 }, { "Crafted Helm", 9104 }, { "Vendor Helm", 9102 }, { "Quest Helm", 9101 } } }
+  note, pick = SF.GearNote(craft)
+  assert(pick and pick[1] == "Quest Helm" and note:find("Quest: Anyone"), "the best kind of source wins, whatever the order")
+  note, pick = SF.GearNote({ source = craft.source, alt = { { "World Helm", 9103 }, { "Vendor Helm", 9102 } } })
+  assert(pick[1] == "Vendor Helm", "a named drop before a world drop")
+  note, pick = SF.GearNote({ source = craft.source, alt = { { "Crafted Helm", 9104 } } })
+  assert(not pick and note:find("None of the alternatives"), "nothing gettable")
+  GetLibQuestieDB = nil; ns.Spawns._reset(); SF._reset()
+  note = SF.GearNote({ source = craft.source, alt = { { "Mystery", 424242 } } })
+  assert(note:find("QuestieDB addon enabled"), "without QuestieDB: say what would help")
+  GetLibQuestieDB = realLib; ns.Spawns._reset(); SF._reset()
+  UnitRace, ns.player.faction = realRace, realFaction
   ns.GEAR_SOURCE = realSrc
 
   -- The real gear lists for this class: every crafted pick gets a note.
