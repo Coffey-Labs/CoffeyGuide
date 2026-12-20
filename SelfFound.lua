@@ -164,6 +164,83 @@ function SF.TipText(t)
 end
 
 ---------------------------------------------------------------------------
+-- Professions: the pair a Self-Found character should take. With no Auction House or trading you
+-- make your own gear from mats you gather, so the crafting skill comes from your class's gear list
+-- (crafted picks by profession, for your spec) and the second skill is the one that feeds it.
+-- The armor your class wears is the default; the gear list only overrides it when another craft
+-- has clearly more picks (MARGIN), since the counts are small.
+---------------------------------------------------------------------------
+local ARMOR_CRAFT = { WARRIOR = "Blacksmithing", PALADIN = "Blacksmithing", HUNTER = "Leatherworking",
+  SHAMAN = "Leatherworking", ROGUE = "Leatherworking", DRUID = "Leatherworking",
+  PRIEST = "Tailoring", MAGE = "Tailoring", WARLOCK = "Tailoring" }
+local PARTNER = { Blacksmithing = "Mining", Engineering = "Mining", Leatherworking = "Skinning",
+  Alchemy = "Herbalism", Tailoring = "Enchanting", Enchanting = "Tailoring" }
+local WHY = {
+  Mining = "Mining gives the bars you smith; you can't buy them.",
+  Skinning = "Skinning gives the leather you work; you can't buy it.",
+  Herbalism = "Herbalism gives the herbs you brew; you can't buy them.",
+  Enchanting = "Tailoring needs no gatherer (cloth drops from humanoids), and Enchanting turns the gear you find into enchants for yours: nobody can enchant for you.",
+  Tailoring = "Tailoring makes cloth gear and things to disenchant, and nobody can enchant for you.",
+}
+local MARGIN = 2
+local SECONDARY = { ["First Aid"] = true, Cooking = true, Fishing = true }
+SF.PARTNER = PARTNER
+
+function SF.ProfessionPlan()
+  local class = ns.player.class
+  local specs = ns.GEAR and ns.GEAR[class] or {}
+  local spec = ns.MatchSpec(specs, ns.ActiveSpec and ns.ActiveSpec())
+  local lists = {}
+  if spec then lists[1] = specs[spec] else for _, l in pairs(specs) do lists[#lists + 1] = l end end
+  local counts = {}
+  for _, l in ipairs(lists) do
+    for _, it in ipairs(l) do
+      local prof = SF.Crafted(it.source)
+      if prof then counts[prof] = (counts[prof] or 0) + 1 end
+    end
+  end
+  local default = ARMOR_CRAFT[class] or "Tailoring"
+  local craft, by = default, "armor"
+  for prof, n in pairs(counts) do
+    if PARTNER[prof] and n >= (counts[craft] or 0) + MARGIN then craft, by = prof, "gear" end
+  end
+  local sorted = {}
+  for prof, n in pairs(counts) do sorted[#sorted + 1] = { prof, n } end
+  table.sort(sorted, function(a, b) if a[2] ~= b[2] then return a[2] > b[2] end return a[1] < b[1] end)
+  return { craft = craft, second = PARTNER[craft], by = by, spec = spec, counts = sorted, picks = counts[craft] or 0 }
+end
+
+-- The Professions tab's card: title and lines.
+function SF.ProfessionCard()
+  local p = SF.ProfessionPlan()
+  local have = {}
+  for _, x in ipairs(ns.profs or {}) do if x.name then have[x.name] = x.rank or 0 end end
+  local function mark(name)
+    return have[name] and (ns.C("good") .. name .. "|r") or name
+  end
+  local title = ns.C("warn") .. "Self-Found pair:|r " .. mark(p.craft) .. " + " .. mark(p.second)
+  local lines = {}
+  local who = p.spec and (p.spec .. " " .. (ns.player.className or "")) or (ns.player.className or "your class")
+  if p.picks > 0 then
+    lines[#lines + 1] = ("%d of the %s gear picks are %s crafts, and you can only wear crafts you make yourself."):format(p.picks, who, p.craft)
+  else
+    lines[#lines + 1] = ("%s makes the armor you wear, and you can only wear crafts you make yourself."):format(p.craft)
+  end
+  if WHY[p.second] then lines[#lines + 1] = WHY[p.second] end
+  local others = {}
+  for _, c in ipairs(p.counts) do if c[1] ~= p.craft then others[#others + 1] = c[1] .. " " .. c[2] end end
+  if #others > 0 then lines[#lines + 1] = "|cff808080Other crafts in your gear list: " .. table.concat(others, ", ") .. ".|r" end
+  local off = {}
+  for name in pairs(have) do
+    if name ~= p.craft and name ~= p.second and ns.PROFESSIONS and ns.PROFESSIONS[name] and not SECONDARY[name] then off[#off + 1] = name end
+  end
+  table.sort(off)
+  if #off > 0 then lines[#lines + 1] = ns.C("warn") .. "You have " .. table.concat(off, " and ") .. ":|r fine, as long as one skill feeds the other." end
+  lines[#lines + 1] = "Keep First Aid and Cooking too: in Forever, First Aid makes the bandages and healing potions, and you can't buy either."
+  return title, lines, p
+end
+
+---------------------------------------------------------------------------
 -- Gear: what a Self-Found character can get. Sources in the gear data read "Crafted: Tailoring 310
 -- (BoP, crafter only)", "Drop: ...", "Quest: ...", "Vendor: ...", "Rep: ...". Only crafted items
 -- depend on you: Self-Found can use what it crafts itself, so it needs that profession.

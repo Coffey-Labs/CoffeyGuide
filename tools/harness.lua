@@ -2052,12 +2052,45 @@ do
     end
   end
   SlashCmdList.COFFEYGUIDE("gold")
+
+  -- Professions: the pair, from the armor you wear unless the gear list clearly says otherwise.
+  local plan = SF.ProfessionPlan()
+  assert(plan.craft and plan.second == SF.PARTNER[plan.craft], "a craft and the skill that feeds it")
+  local cls = ns.player.class
+  if cls == "WARRIOR" then assert(plan.craft == "Blacksmithing" and plan.second == "Mining", "warriors smith") end
+  if cls == "PRIEST" or cls == "MAGE" or cls == "WARLOCK" then
+    assert(plan.craft == "Tailoring" and plan.second == "Enchanting", "cloth wearers tailor and enchant")
+  end
+  local realGear = ns.GEAR[cls]
+  ns.GEAR[cls] = { Only = { { source = "Crafted: Engineering 300" }, { source = "Crafted: Engineering 290" },
+    { source = "Crafted: Engineering 280" }, { source = "Crafted: Leatherworking 300" }, { source = "Crafted: Blacksmithing 300" },
+    { source = "Crafted: Tailoring 300" } } }
+  local realSpec = ns.ActiveSpec; ns.ActiveSpec = function() return "Only" end
+  plan = SF.ProfessionPlan()
+  assert(plan.craft == "Engineering" and plan.second == "Mining" and plan.by == "gear" and plan.picks == 3, "a clear lead in the gear list wins")
+  ns.GEAR[cls].Only[2] = nil; ns.GEAR[cls].Only[3] = nil
+  plan = SF.ProfessionPlan()
+  assert(plan.by == "armor", "a lead of one isn't enough")
+  ns.GEAR[cls], ns.ActiveSpec = realGear, realSpec
+  ns.profs = { { name = "Herbalism", rank = 50, maxRank = 75 }, { name = "Alchemy", rank = 40, maxRank = 75 }, { name = "First Aid", rank = 60, maxRank = 75 } }
+  local ctitle, clines = SF.ProfessionCard()
+  local ctext = table.concat(clines, " ")
+  assert(ctitle:find("Self%-Found pair") and ctext:find("You have Alchemy and Herbalism") and ctext:find("First Aid"),
+    "the card: the pair, what you have instead, and First Aid: " .. ctext)
+  SlashCmdList.COFFEYGUIDE("prof")
+  ns.profs = realProfs
+  for _, t in ipairs(ns.tips) do
+    if t.kind == "profession" and SF.TipShown(t) then
+      local txt = SF.TipText(t) or ""
+      assert(not txt:find("drop one gatherer") and not txt:find("until you have gold"), t.id .. ": Self-Found profession tip assumes buying: " .. txt)
+    end
+  end
   SlashCmdList.COFFEYGUIDE("selffound off")
   assert(SF.TipTitle(ah) == ah.title and SF.TipText(ah) == ah.text, "off: the usual tip")
   SlashCmdList.COFFEYGUIDE("selffound auto")
   C_UnitAuras, C_GameRules = nil, nil; SF.Recheck()
   ns.char.selfFound = forced
-  print(("selffound: detection, gear notes and tips; %d crafted picks for this class, %d with a Self-Found pick; %d gold tips checked"):format(crafted, picks, checked))
+  print(("selffound: pair " .. SF.ProfessionPlan().craft .. " + " .. SF.ProfessionPlan().second .. "; detection, gear notes and tips; %d crafted picks for this class, %d with a Self-Found pick; %d gold tips checked"):format(crafted, picks, checked))
 end
 
 -- /cguide perf: times what runs and reports it.

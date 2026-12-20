@@ -422,15 +422,25 @@ function render.professions(list)
     ns.Fire("RefreshGuide")
   end)
   local guide = chosen and ns.PROFESSIONS[chosen]
+  -- Self-Found: which pair to take, first, whatever profession is open.
+  local function SelfFoundCard()
+    if not ns.IsSelfFound() then return end
+    local title, lines, plan = ns.SelfFound.ProfessionCard()
+    list:Add({ icon = ns.PROF_ICONS[plan.craft] or ns.KIND_ICONS.profession, highlight = true,
+      title = title, sub = table.concat(lines, "\n"),
+      onClick = function() sel.prof = plan.craft; sel.profAll = true; ns.Fire("RefreshGuide") end })
+  end
   if not guide then
     Header("Professions", #ns.profs == 0 and "You haven't learned any professions yet. Click 'All professions...' to browse guides."
       or "No guide data for this profession.")
+    SelfFoundCard()
     return
   end
   local p = learned[chosen]
   local rank = p and p.rank or 0
   Header(("|T%s:20|t  %s%s"):format(ns.PROF_ICONS[chosen] or ns.KIND_ICONS.profession, chosen,
     p and ("  |cffffffff%d / %d|r"):format(p.rank, p.maxRank) or "  |cff808080(not learned)|r"), guide.summary or "")
+  SelfFoundCard()
 
   if guide.trainers then
     local t = guide.trainers[ns.player.faction] or guide.trainers.Horde or guide.trainers.Alliance
@@ -485,6 +495,11 @@ function render.extras(list)
           if grp[1] == "gold" and ns.IsSelfFound() then
             list:Add({ title = ns.C("warn") .. "Self-Found:|r no Auction House, trading or mail. Gold comes from quests, vendor loot"
               .. " and crates; what you gather is for your own crafts." })
+          end
+          if grp[1] == "profession" and ns.IsSelfFound() then
+            local plan = ns.SelfFound.ProfessionPlan()
+            list:Add({ title = ns.C("warn") .. "Self-Found pair for you:|r " .. plan.craft .. " + " .. plan.second
+              .. "  |cff808080(the Professions tab says why)|r" })
           end
         end
         local inRange = (t.min or 1) <= level and level <= (t.max or 60)

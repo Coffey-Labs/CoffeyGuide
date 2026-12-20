@@ -29,6 +29,7 @@ ns.AddSteps{
     classes = { "WARRIOR", "PALADIN" },
     title = "Mining + Blacksmithing",
     text = "Plate classes: Mining + Blacksmithing for your own weapons/plate and pre-raid crafts. Sharpening Wheel camp object (skill 20) gives Strength. Mine while leveling; Blacksmithing can wait until you have gold.",
+    sfText = "Plate classes: Mining + Blacksmithing for your own weapons and plate: Self-Found can't buy bars or crafts, so level both together. Sharpening Wheel camp object (skill 20) gives Strength.",
     source = WH .. "/professions/" },
 
   { id = "p_pair_leather", min = 5, max = 60, kind = "profession", optional = true,
@@ -41,6 +42,8 @@ ns.AddSteps{
     classes = { "PRIEST", "MAGE", "WARLOCK", "DRUID", "SHAMAN" },
     title = "Herb + Alchemy / Tailor + Ench",
     text = "Casters: Herbalism + Alchemy is the safest gold pair (dyes and acids feed every crafter). Tailoring + Enchanting needs no gatherer but costs gold before it pays; best if you run many dungeons.",
+    sfTitle = "Tailor + Ench / Herb + Alchemy",
+    sfText = "Self-Found casters: Tailoring + Enchanting makes your own cloth gear and enchants (cloth drops from humanoids; nobody can enchant for you). Herbalism + Alchemy keeps you in elixirs, since you can't buy them.",
     source = WM .. "/guides/best-professions-for-gold" },
 
   { id = "p_engineering_pvp", min = 5, max = 60, kind = "profession", optional = true,
@@ -57,6 +60,8 @@ ns.AddSteps{
   { id = "p_swap_at_60", min = 55, max = 60, kind = "profession", optional = true,
     title = "Gather to 60, then craft",
     text = "Plan: two gathering skills (or gather + secondary) to 60, then drop one gatherer for a crafter once the mount gold is saved. Two crafters burn gold before 40. Note: crafting 150/225/300 also gives Legacy points.",
+    sfTitle = "Keep the gatherer",
+    sfText = "Self-Found can't buy mats, so don't drop the gathering skill that feeds your craft. Level the craft alongside it from the start. Note: crafting 150/225/300 also gives Legacy points.",
     source = WM .. "/guides/best-professions-for-gold" },
 
   ---------------------------------------------------------------------------
