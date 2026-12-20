@@ -348,6 +348,25 @@ local function LevelFactor(qlvl, p)
   return 0.1
 end
 
+-- What one quest gives you at your level, from the guide's quest data (nil when it's not known).
+function ns.QuestXPFor(id)
+  local x = id and ns.QUEST_XP and ns.QUEST_XP[id]
+  if not x then return nil end
+  return math.floor(x[2] * LevelFactor(x[1], ns.player.level or 1))
+end
+
+-- The XP waiting in quests you can hand in now: total, how many, how many of them have no XP data.
+function ns.ReadyXP()
+  local total, n, unknown = 0, 0, 0
+  for id in pairs(ns.logIDs or {}) do
+    if ns.QuestReady(id) then
+      local x = ns.QuestXPFor(id)
+      if x then total, n = total + x, n + 1 else unknown = unknown + 1 end
+    end
+  end
+  return total, n, unknown
+end
+
 -- Quest XP still to be had in a route step (its plan's open turn-ins, or its quest list), and
 -- how many quests that is.
 function ns.StepXPLeft(step)

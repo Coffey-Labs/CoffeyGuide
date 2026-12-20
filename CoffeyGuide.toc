@@ -55,8 +55,10 @@ Party.lua
 History.lua
 Waypoints.lua
 SpellRanks.lua
+Services.lua
 QuestSpawns.lua
 QuestMap.lua
+Nameplates.lua
 Gear.lua
 QoL.lua
 UI\Widgets.lua
@@ -65,6 +67,9 @@ UI\Themes.lua
 UI\Tracker.lua
 UI\QuestList.lua
 UI\ItemButton.lua
+UI\SpellToast.lua
+UI\Trainer.lua
+UI\XPBar.lua
 UI\Guide.lua
 UI\Extras.lua
 UI\Welcome.lua

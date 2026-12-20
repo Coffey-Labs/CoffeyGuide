@@ -403,6 +403,107 @@ function G.ScanBags()
   end
 end
 
+---------------------------------------------------------------------------
+-- Upgrade arrows on bag items (Blizzard's bags, and Bagnon's own upgrade icon)
+---------------------------------------------------------------------------
+local arrowFor = {}  -- link -> true/false, until gear, level or usable items change
+
+function G.BagIsUpgrade(link)
+  if not (link and ns.db and ns.db.gearAdvisor and ns.db.bagArrows ~= false) then return false end
+  local v = arrowFor[link]
+  if v == nil then
+    local reqLevel = select(5, ns.ItemInfo(link))
+    v = false
+    if not reqLevel or reqLevel <= (ns.player.level or 1) then
+      local pct = G.Upgrade(link)
+      v = pct ~= nil and pct >= 3
+    end
+    arrowFor[link] = v
+  end
+  return v
+end
+
+local function Arrow(button)
+  local a = rawget(button, "cgUpgrade")
+  if a then return a end
+  a = button:CreateTexture(nil, "OVERLAY")
+  a:SetSize(16, 16)
+  a:SetPoint("TOPLEFT", button, "TOPLEFT", 1, -1)
+  -- The modern client's own upgrade arrow, when it has that art; else a green arrow flipped up.
+  local hasAtlas = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("bags-greenarrow")
+  if hasAtlas and a.SetAtlas then
+    a:SetAtlas("bags-greenarrow")
+  else
+    a:SetTexture("Interface\\Buttons\\UI-MicroStream-Green")
+    a:SetTexCoord(0, 1, 1, 0) -- that one points down: flip it
+  end
+  button.cgUpgrade = a
+  return a
+end
+
+local function DecorateButton(button, bag, slot)
+  if not (button and bag and slot) then return end
+  local up = G.BagIsUpgrade(ContainerLink(bag, slot))
+  if up then Arrow(button):Show() elseif rawget(button, "cgUpgrade") then button.cgUpgrade:Hide() end
+end
+
+local function ContainerButtons(frame)
+  local out = {}
+  local enum = rawget(frame, "EnumerateValidItems") or (getmetatable(frame) and frame.EnumerateValidItems)
+  if type(rawget(frame, "Items")) ~= "table" and type(enum) == "function" then
+    local ok = pcall(function() for _, b in frame:EnumerateValidItems() do out[#out + 1] = b end end)
+    if ok and #out > 0 then return out end
+  end
+  if type(frame.Items) == "table" then for _, b in ipairs(frame.Items) do out[#out + 1] = b end
+  else
+    local name = frame.GetName and frame:GetName()
+    for i = 1, tonumber(rawget(frame, "size")) or 36 do
+      local b = name and _G[name .. "Item" .. i]
+      if not b then break end
+      out[#out + 1] = b
+    end
+  end
+  return out
+end
+
+local function DecorateFrame(frame)
+  if not (frame and frame.IsShown and frame:IsShown()) then return end
+  local bag = frame.GetID and frame:GetID()
+  for _, b in ipairs(ContainerButtons(frame)) do
+    local bagID = (b.GetBagID and b:GetBagID()) or bag
+    DecorateButton(b, bagID, b.GetID and b:GetID())
+  end
+end
+
+function G.RefreshBagArrows()
+  for i = 1, NUM_CONTAINER_FRAMES or 13 do DecorateFrame(_G["ContainerFrame" .. i]) end
+  DecorateFrame(_G.ContainerFrameCombinedBags)
+end
+
+local function HookBags()
+  if type(ContainerFrame_Update) == "function" then hooksecurefunc("ContainerFrame_Update", DecorateFrame) end
+  local frames = { _G.ContainerFrameCombinedBags }
+  for i = 1, NUM_CONTAINER_FRAMES or 13 do frames[#frames + 1] = _G["ContainerFrame" .. i] end
+  for _, f in pairs(frames) do
+    if f and type(f.UpdateItems) == "function" then hooksecurefunc(f, "UpdateItems", DecorateFrame) end
+  end
+  -- Bagnon (BagBrother): its item buttons have their own upgrade icon, shown for Pawn. Ours too.
+  local Item = _G.BagBrother and _G.BagBrother.Item
+  if Item and type(Item.UpdateUpgradeIcon) == "function" then
+    hooksecurefunc(Item, "UpdateUpgradeIcon", function(self)
+      local link = self.info and self.info.hyperlink
+      -- Not another character's bags or a bank you're looking at from afar: those are judged
+      -- against your gear, not theirs.
+      local cached = self.IsCached and self:IsCached()
+      if self.UpgradeIcon and not cached and G.BagIsUpgrade(link) then self.UpgradeIcon:Show() end
+    end)
+  end
+end
+
+local function ForgetArrows() wipe(arrowFor); G.RefreshBagArrows() end
+ns.On("Login", function() pcall(HookBags) end)
+ns.On("SettingsChanged", ForgetArrows)
+
 ns.On("ResetPosition", function()
   ns.db.upgradePos = nil
   if popup then PlacePopup() end
@@ -469,11 +570,12 @@ ev:SetScript("OnEvent", function(_, event)
     G.ForgetBlocked()
   elseif event == "LEARNED_SPELL_IN_TAB" then G.ForgetBlocked()
   elseif event == "UPDATE_FACTION" then G.ForgetBlocked(true); return end
-  if event == "PLAYER_EQUIPMENT_CHANGED" then wipe(announced) end
+  if event == "PLAYER_EQUIPMENT_CHANGED" then wipe(announced); wipe(arrowFor); G.RefreshBagArrows() end
+  if event == "SKILL_LINES_CHANGED" or event == "LEARNED_SPELL_IN_TAB" then wipe(arrowFor) end
   if pending then return end
   pending = true
   C_Timer.After(1, function() pending = false; G.ScanBags() end)
 end)
 
 ns.On("Login", InstallTooltip)
-ns.On("LevelUp", function() wipe(announced); G.ForgetBlocked(); C_Timer.After(2, G.ScanBags) end)
+ns.On("LevelUp", function() wipe(announced); wipe(arrowFor); G.ForgetBlocked(); C_Timer.After(2, G.ScanBags); C_Timer.After(2, G.RefreshBagArrows) end)

@@ -169,25 +169,32 @@ local function OnStanceBar(name)
   return false
 end
 
--- Names of the spells on any button, any rank.
+-- Names of the spells on any button, any rank, and in macros that cast them.
 local function OnBars()
   local on = {}
   for slot = 1, MAX_SLOT do
     local kind, id = GetActionInfo(slot)
-    if kind == "spell" and id then
-      local name = SpellName(id)
-      if name then on[name] = true end
+    local name
+    if kind == "spell" and id then name = SpellName(id)
+    elseif kind == "macro" and id and GetMacroSpell then
+      local sp = GetMacroSpell(id)
+      name = type(sp) == "number" and SpellName(sp) or (type(sp) == "string" and sp or nil)
     end
+    if name then on[name] = true end
   end
   return on
 end
+R.OnBars = OnBars
+
+-- Your best rank of each spell by name, as of the last look (nil before login).
+function R.Known() return best end
 
 -- Put new spells on empty buttons: { [id] = spell }. Returns how many.
 function R.Place(spells)
   local list = {}
   for _, s in pairs(spells) do list[#list + 1] = s end
   table.sort(list, function(a, b) return (a.index or 0) < (b.index or 0) end)
-  local on, open, placed, full = OnBars(), R.OpenSlots(), {}, {}
+  local on, open, placed, full, spots = OnBars(), R.OpenSlots(), {}, {}, {}
   for _, s in ipairs(list) do
     -- Learned another rank while it waited: the best one goes on.
     s = best and best[s.name] or s
@@ -200,6 +207,7 @@ function R.Place(spells)
           table.remove(open, 1)
           on[s.name] = true
           placed[#placed + 1] = s.name
+          spots[#spots + 1] = { name = s.name, id = s.id, slot = slot }
           done = true
         end
         if ClearCursor then ClearCursor() end
@@ -207,7 +215,11 @@ function R.Place(spells)
       if not done then full[#full + 1] = s.name end
     end
   end
-  if #placed > 0 then ns.Print(("Added to your action bars: %s."):format(table.concat(placed, ", "))) end
+  if #placed > 0 then
+    -- The toast says it (UI/SpellToast.lua); chat when that's off.
+    if ns.db.spellToast == false then ns.Print(("Added to your action bars: %s."):format(table.concat(placed, ", "))) end
+    ns.Fire("SpellsPlaced", spots)
+  end
   if #full > 0 then
     ns.Print(("Couldn't put %s on your action bars (no empty button?): drag it from your spellbook."):format(table.concat(full, ", ")))
   end

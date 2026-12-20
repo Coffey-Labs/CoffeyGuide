@@ -22,8 +22,13 @@ local DEFAULTS = {
   hideQuestWatch = true,
   -- 3.7.1: one switch for all talent advice; the quest list steps aside for Questie.
   talentAdvice = true, questListQuestie = false,
-  -- 3.8.0: spells you didn't have go on an empty action bar button.
-  newSpells = true,
+  -- 3.8.0: spells you didn't have go on an empty action bar button, with a toast and a glow; the
+  -- trainer helper, quest marks on nameplates, bag and repair reminders, turn-in XP on the XP bar,
+  -- upgrade arrows on bag items, the tracker's Learn button. Fast loot, talk options and the
+  -- interact key are automation: off until asked for.
+  newSpells = true, spellToast = true, trainerHelper = true, questPlates = true, townServices = true,
+  turninXP = true, bagArrows = true, learnTalent = true,
+  fastLoot = false, autoGossip = false, softInteract = false,
 }
 
 ns.player = {}
@@ -555,6 +560,9 @@ local function ScanByTraits(T)
           local icon = d.overrideIcon or (d.spellID and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(d.spellID))
           index = index + 1
           Add(T, "C_Traits", 1, index, name, icon, nil, nil, n.currentRank or n.activeRank, n.maxRanks)
+          local t = T.byName[name]
+          -- What the Learn button needs: the exact node, its entry, and the config and tree.
+          if t and t.node == nil then t.node, t.entry, t.config, t.tree = node, entry, config, tree end
         end
       end
     end
@@ -725,6 +733,14 @@ end
 function ns.UnspentTalentPoints()
   if UnitCharacterPoints then return UnitCharacterPoints("player") or 0 end
   if GetUnspentTalentPoints then return GetUnspentTalentPoints() or 0 end
+  -- Modern talent trees: the points left in the class tree's currency.
+  if C_ClassTalents and C_Traits and C_ClassTalents.GetActiveConfigID and C_Traits.GetTreeCurrencyInfo then
+    local ok, config = pcall(C_ClassTalents.GetActiveConfigID)
+    local okc, info = pcall(C_Traits.GetConfigInfo, ok and config or nil)
+    local tree = okc and type(info) == "table" and info.treeIDs and info.treeIDs[1]
+    local okt, cur = pcall(C_Traits.GetTreeCurrencyInfo, config, tree, false)
+    if okt and type(cur) == "table" and cur[1] and type(cur[1].quantity) == "number" then return cur[1].quantity end
+  end
   return 0
 end
 
@@ -745,6 +761,76 @@ function ns.PendingTalent()
   local nextL = math.max(10, level + 1)
   local plan = build.talents[nextL]
   if plan then return nextL, plan, ns.talents.byName[plan[1]], false end
+end
+
+-- The tracker's Learn button: the next planned talent, out of combat, with a point to spend.
+-- WoW Forever's talent API isn't the classic one, so this checks the rank went up and opens the
+-- talent window when it didn't.
+local learning -- the talent being learned, until the client confirms it
+
+-- How this client learns a talent: "traits" (modern trees: the exact node), "classic"
+-- (LearnTalent with a real tab and talent index), or nil.
+local function LearnWay(info)
+  if not info then return nil end
+  if info.node and C_Traits and C_Traits.PurchaseRank and C_ClassTalents and C_ClassTalents.CommitConfig then return "traits" end
+  if LearnTalent and ns.talentSource ~= "C_Traits" and info.tab and info.index then return "classic" end
+end
+
+function ns.CanLearnTalent()
+  if learning or (InCombatLockdown and InCombatLockdown()) or ns.UnspentTalentPoints() <= 0 then return false end
+  local _, plan, info, behind = ns.PendingTalent()
+  -- Only a pick for a level you have (not next level's, which the tree may not allow yet).
+  return plan ~= nil and behind == true and LearnWay(info) ~= nil
+end
+
+local function Learned()
+  if not learning then return end
+  local plan, before = learning.plan, learning.before
+  learning = nil
+  ns.ScanTalents()
+  local now = ns.talents.byName[plan[1]]
+  if now and (now.rank or 0) > before then
+    ns.Print("Learned " .. ns.TalentText(plan) .. ".")
+  else
+    ns.Print("Couldn't learn " .. plan[1] .. " from here; opening your talents.")
+    if ToggleTalentFrame then ToggleTalentFrame() end
+  end
+  ns.Fire("Refresh")
+end
+ns.TalentLearned = function() if learning and C_Timer and C_Timer.After then C_Timer.After(0.2, Learned) end end
+
+function ns.LearnPlannedTalent()
+  if not ns.CanLearnTalent() then return false end
+  local _, plan, info = ns.PendingTalent()
+  local way = LearnWay(info)
+  local ok
+  if way == "traits" then
+    -- Stage the point on the plan's node (a choice node: pick its entry), then apply it.
+    local okP, staged
+    if info.entry and C_Traits.GetNodeInfo then
+      local okN, n = pcall(C_Traits.GetNodeInfo, info.config, info.node)
+      if okN and type(n) == "table" and n.type == (Enum and Enum.TraitNodeType and Enum.TraitNodeType.Selection) and C_Traits.SetSelection then
+        okP, staged = pcall(C_Traits.SetSelection, info.config, info.node, info.entry)
+      end
+    end
+    if staged == nil then okP, staged = pcall(C_Traits.PurchaseRank, info.config, info.node) end
+    ok = okP and staged ~= false
+    if ok then
+      local okC, done = pcall(C_ClassTalents.CommitConfig, info.config)
+      ok = okC and done ~= false
+    elseif C_Traits.RollbackConfig then pcall(C_Traits.RollbackConfig, info.config) end
+  else
+    ok = pcall(LearnTalent, info.tab, info.index)
+  end
+  if not ok then
+    ns.Print("Couldn't learn " .. plan[1] .. " from here; opening your talents.")
+    if ToggleTalentFrame then ToggleTalentFrame() end
+    return true
+  end
+  learning = { plan = plan, before = info.rank or 0 }
+  -- The client says when it's done; if it doesn't, look anyway after a moment.
+  if C_Timer and C_Timer.After then C_Timer.After(2, Learned) else Learned() end
+  return true
 end
 
 function ns.TalentText(plan)
@@ -793,6 +879,7 @@ for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_LEVEL_UP", "QUEST_T
   events:RegisterEvent(e)
 end
 pcall(events.RegisterEvent, events, "PLAYER_TALENT_UPDATE")
+pcall(events.RegisterEvent, events, "TRAIT_CONFIG_UPDATED")
 pcall(events.RegisterEvent, events, "SPELLS_CHANGED")
 
 -- What in the quest log the guide cares about: quests, whether each is complete, objective counts.
@@ -923,8 +1010,9 @@ events:SetScript("OnEvent", function(_, event, ...)
       ns.Fire("Refresh")
     end)
 
-  elseif event == "CHARACTER_POINTS_CHANGED" or event == "PLAYER_TALENT_UPDATE" then
+  elseif event == "CHARACTER_POINTS_CHANGED" or event == "PLAYER_TALENT_UPDATE" or event == "TRAIT_CONFIG_UPDATED" then
     ns.ScanTalents()
+    ns.TalentLearned()
     QueueRefresh()
 
   elseif event == "SKILL_LINES_CHANGED" then
@@ -989,6 +1077,8 @@ SlashCmdList.COFFEYGUIDE = function(msg)
     ns.ResetProgress()
   elseif msg == "resetpos" then
     ns.char.pos = nil; ns.Fire("ResetPosition")
+  elseif ns.Services and ns.Services.KINDS[msg == "repairs" and "repair" or msg == "innkeeper" and "inn" or msg] then
+    ns.Services.Point(msg == "repairs" and "repair" or msg == "innkeeper" and "inn" or msg)
   elseif msg == "talentdebug" then ns.TalentDebug()
   elseif msg == "welcome" then ns.Fire("ShowWelcome", true)
   elseif msg == "compact" then ns.Fire("ToggleCompact")
@@ -1008,6 +1098,7 @@ SlashCmdList.COFFEYGUIDE = function(msg)
   else
     Print("/cguide - show/hide tracker   /cguide guide | talents | spec | gear | prof | quests | gold | dungeons | settings")
     Print("/cguide next | prev | check | compact | list | lock | unlock   /cguide wp - arrow to this objective   /cguide way x y [note]   /cguide pace   /cguide sync   /cguide welcome")
+    Print("/cguide vendor | repair | inn | trainer | flight - arrow to the nearest one (needs QuestieDB)")
     Print("/cguide reset   /cguide resetpos   /cguide talentdebug   /cguide support")
   end
 end

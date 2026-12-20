@@ -33,7 +33,20 @@ uses that name and the `/fg` command.
 - **New spell ranks on your action bars**: when you learn a new rank, buttons that had your
   best rank move up to it after combat. Buttons kept on a lower rank on purpose stay put.
 - **New spells on your action bars**: a spell you didn't have goes on the first empty button of
-  the bar you see (then any extra bars you have shown), unless it's already on a bar.
+  the bar you see (then any extra bars you have shown), unless it's already on a bar. A card shows
+  it and the button glows until you first cast it.
+- **Trainer helper**: "Train recommended" buys new spells and new ranks of the spells on your bars,
+  and leaves ranks of spells you never press for later. "Train all" is there too.
+- **Quest marks on nameplates**: mobs that count for a quest in your log show a mark and how many
+  you still need.
+- **Bags and repairs**: the tracker says when your bags are nearly full or your gear is worn out,
+  with the nearest vendor or repair NPC. `/cguide vendor | repair | inn | trainer | flight` points
+  the arrow at the nearest one (needs QuestieDB).
+- **Turn-in XP on the XP bar**: a gold band for the XP your ready quests will give.
+- **Upgrade arrows on bag items**, in the game's bags and in Bagnon.
+- **Learn button** on the tracker for the next talent in the plan.
+- **Optional automation** (off by default): fast loot, skipping the talk with flight masters,
+  vendors and trainers, and the modern client's interact key.
 - **Spawn dots** (with the QuestieDB addon enabled; Questie itself can stay off): a dot for
   every spawn of the mobs, objects and item drops your open objectives need, a shaded area over
   each group of them, and the nearest ones on the minimap. Click a dot for the arrow.

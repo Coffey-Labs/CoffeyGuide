@@ -1517,6 +1517,297 @@ do
   print("new spells: first empty button once per character, skips ranks/professions/stances/passives/ones on bars, waits for combat and cursor")
 end
 
+---------------------------------------------------------------- 3.8.0: retail-style UI and QoL
+do
+  local R = ns.SpellRanks
+  local realKnown, realOnBars = R.Known, R.OnBars
+  -- Trainer helper: new spells and ranks of spells you use are recommended; the rest waits.
+  R.Known = function() return { ["Frostbolt"] = { rank = 2 }, ["Fire Ward"] = { rank = 1 } } end
+  R.OnBars = function() return { ["Frostbolt"] = true } end
+  local SERVICES = {
+    { "Frostbolt", "Rank 3", "available", 900 }, { "Fire Ward", "Rank 2", "available", 1200 },
+    { "Blizzard", "Rank 1", "available", 2000 }, { "Polymorph", "Rank 2", "unavailable", 3000 },
+  }
+  local bought, money = {}, 5000
+  GetNumTrainerServices = function() return #SERVICES end
+  GetTrainerServiceInfo = function(i) local v = SERVICES[i]; return v[1], v[2], v[3] end
+  GetTrainerServiceCost = function(i) return SERVICES[i][4] end
+  GetMoney = function() return money end
+  BuyTrainerService = function(i)
+    local v = table.remove(SERVICES, i); bought[#bought + 1] = v[1] .. " " .. v[2]; money = money - v[4]
+  end
+  local Tr = ns.Trainer
+  local rec, later = Tr.Sort(Tr.Available())
+  assert(#rec == 2 and rec[1].name == "Blizzard" and rec[2].name == "Frostbolt", "new spells first, then ranks you use")
+  assert(#later == 1 and later[1].name == "Fire Ward", "a rank of a spell not on your bars waits")
+  assert(#Tr.Affordable(rec, 2500) == 1, "short on gold: what it covers")
+  -- Timers wait here, as they do in the game (one purchase per trainer answer).
+  local timers, realAfter = {}, C_Timer.After
+  C_Timer.After = function(_, f) timers[#timers + 1] = f end
+  local function flush() local t = timers; timers = {}; for _, f in ipairs(t) do f() end end
+  fire("TRAINER_SHOW")
+  local panel = Tr.Panel()
+  assert(panel and panel._shown and panel.line._text:find("Recommended: 2"), "the panel shows beside the trainer")
+  panel.rec._scripts.OnClick(panel.rec)
+  assert(#bought == 1, "one purchase at a time")
+  fire("TRAINER_UPDATE"); flush()
+  assert(#bought == 2 and bought[1] == "Blizzard Rank 1" and bought[2] == "Frostbolt Rank 3", "the next after the trainer answers")
+  fire("TRAINER_UPDATE"); flush()
+  assert(not Tr.Busy() and #bought == 2, "done, and the rank left for later wasn't bought")
+  -- A trainer that never answers: it carries on after a moment.
+  SERVICES[#SERVICES + 1] = { "Frost Nova", "Rank 1", "available", 100 }
+  SERVICES[#SERVICES + 1] = { "Scorch", "Rank 1", "available", 100 }
+  panel.rec._scripts.OnClick(panel.rec)
+  assert(#bought == 3, "first one")
+  flush(); assert(#bought == 4, "no answer: the next anyway")
+  flush(); assert(not Tr.Busy(), "done")
+  C_Timer.After = realAfter
+  ns.db.trainerHelper = false; ns.Fire("SettingsChanged")
+  assert(not panel._shown, "setting off: no panel")
+  ns.db.trainerHelper = true; Tr.Update(); assert(panel._shown, "and back")
+  C_TooltipInfo = { GetUnit = function() return { lines = { { leftText = "Ilyenia" }, { leftText = "Weapon Master" } } } end }
+  Tr.Update(); assert(not panel._shown, "not for a weapon master (same window)")
+  C_TooltipInfo.GetUnit = function() return { lines = { { leftText = "Jennea" }, { leftText = ns.player.class:sub(1, 1) .. ns.player.class:sub(2):lower() .. " Trainer" } } } end
+  local realUC = UnitClass
+  UnitClass = function() return ns.player.class:sub(1, 1) .. ns.player.class:sub(2):lower(), ns.player.class end
+  Tr.Update(); assert(panel._shown, "your class trainer")
+  UnitClass, C_TooltipInfo = realUC, nil
+  IsTradeskillTrainer = function() return true end; Tr.Update()
+  assert(not panel._shown, "not for profession trainers")
+  IsTradeskillTrainer = nil
+  fire("TRAINER_CLOSED"); assert(not panel._shown, "closes with the trainer")
+  GetNumTrainerServices, GetTrainerServiceInfo, GetTrainerServiceCost, BuyTrainerService = nil, nil, nil, nil
+  R.Known, R.OnBars = realKnown, realOnBars
+  print("trainer: recommends new spells and ranks you use, buys one at a time")
+
+  -- Nameplate quest marks.
+  local Q = ns.QuestMap
+  local realNpc, realMob = Q.NpcLines, Q.MobLines
+  local PLATES = { nameplate1 = mock("plate1"), nameplate2 = mock("plate2") }
+  C_NamePlate = { GetNamePlateForUnit = function(u) return PLATES[u] end,
+    GetNamePlates = function() return { PLATES.nameplate1, PLATES.nameplate2 } end }
+  rawset(PLATES.nameplate1, "namePlateUnitToken", "nameplate1"); rawset(PLATES.nameplate2, "namePlateUnitToken", "nameplate2")
+  local names = { nameplate1 = "Hexed Troll", nameplate2 = "Rabbit" }
+  local realUnitName, realGUID = UnitName, UnitGUID
+  UnitName = function(u) return names[u] or realUnitName(u) end
+  UnitGUID = function(u) return names[u] and ("Creature-0-1-2-3-" .. (u == "nameplate1" and 7001 or 721) .. "-0000") or nil end
+  Q.NpcLines = function(guid) if guid and guid:find("7001") then return { { title = "Trollbane", objectives = { { name = "Hexed Troll", have = 3, need = 8 } } } } end end
+  Q.MobLines = function() return nil end
+  ns.Plates._forget()
+  assert(ns.Plates.Update("nameplate1"), "a quest mob gets a mark")
+  assert(not ns.Plates.Update("nameplate2"), "other mobs don't")
+  assert(ns.Plates.Text(Q.NpcLines("7001")) == "3/8", "with the count")
+  ns.db.questPlates = false; assert(not ns.Plates.Update("nameplate1"), "setting off"); ns.db.questPlates = true
+  Q.NpcLines, Q.MobLines, UnitName, UnitGUID, C_NamePlate = realNpc, realMob, realUnitName, realGUID, nil
+  print("nameplates: quest mobs marked with their count")
+
+  -- Town services: nearest vendor from QuestieDB, bag and repair heads-ups.
+  local V = ns.Services
+  local mine = ns.player.faction == "Alliance" and "A" or "H"
+  local theirs = mine == "A" and "H" or "A"
+  local NPCS = {
+    [501] = { "Far Vendor", 128, mine, { [1] = { { 90, 90 } } } },
+    [502] = { "Near Vendor", 128 + 4096, "AH", { [1] = { { 42, 50 } } } },
+    [503] = { "Enemy Vendor", 128, theirs, { [1] = { { 41, 50 } } } },
+    [504] = { "Garrick", 16, mine, { [1] = { { 45, 50 } } }, "Warrior Trainer" },
+    [505] = { "Brewer", 16, mine, { [1] = { { 41, 51 } } }, "Cooking Trainer" },
+  }
+  local function field(i) return function(id) return NPCS[id] and NPCS[id][i] end end
+  GetLibQuestieDB = function() return {
+    Quest = {}, Item = {}, Object = {},
+    Npc = { GetAllIds = function() return { 501, 502, 503, 504, 505 } end, name = field(1), npcFlags = field(2),
+            friendlyToFaction = field(3), spawns = field(4), subName = field(5) },
+    Enum = { npcFlags = { VENDOR = 128, REPAIR = 4096, INNKEEPER = 65536, TRAINER = 16, FLIGHT_MASTER = 8192 } },
+    Support = { Get = function(m) if m == "ZoneDB" then return { private = { areaIdToUiMapId = "return { [1] = 1411 }" } } end end },
+  } end
+  ns.Spawns._reset(); V._reset()
+  PLAYER_POS = { 1411, 0.40, 0.50 }
+  local realUnitClass = UnitClass
+  UnitClass = function() return "Warrior", "WARRIOR" end
+  InCombatLockdown = function() return true end
+  assert(not V.Build() and V.Status() == "building", "in a fight: waits")
+  InCombatLockdown = function() return false end
+  V._reset()
+  local invalidated = false
+  local realLib = GetLibQuestieDB
+  GetLibQuestieDB = function() local l = realLib(); l.Npc.InvalidateCache = function() invalidated = true end; return l end
+  ns.Spawns._reset()
+  assert(V.Build(), "built in one go for a few NPCs")
+  assert(invalidated, "and QuestieDB's decoded rows are let go")
+  local e, d = V.Nearest("vendor")
+  assert(e and e.name == "Near Vendor" and d == 20, "nearest friendly vendor: " .. tostring(e and e.name))
+  local t = V.Nearest("trainer")
+  assert(t and t.name == "Garrick", "your class trainer, not the cooking one")
+  assert(V.Point("repair", true) and ns.Waypoints.Target().label == "Near Vendor", "the arrow points at it")
+  local FREE = { 1, 0, 0, 0, 0 }
+  C_Container = C_Container or {}
+  local realFree = C_Container.GetContainerNumFreeSlots
+  C_Container.GetContainerNumFreeSlots = function(bag) return FREE[bag + 1], 0 end
+  local hu = V.HeadsUp()
+  assert(hu and hu.text:find("Bags: 1 free") and hu.text:find("Near Vendor"), "bags nearly full: the nearest vendor")
+  hu.onRightClick(); assert(not V.HeadsUp(), "right-click snoozes it")
+  FREE[1] = 10; V.HeadsUp(); FREE[1] = 1; assert(V.HeadsUp(), "and it comes back once you had room again")
+  FREE[1] = 10
+  local realDur = GetInventoryItemDurability
+  GetInventoryItemDurability = function(slot) if slot == 5 then return 10, 100 end end
+  hu = V.HeadsUp()
+  assert(hu and hu.text:find("Gear at 10%%") and hu.button == "Map", "worn gear: repair")
+  GetInventoryItemDurability = realDur
+  C_Container.GetContainerNumFreeSlots = realFree
+  ns.db.townServices = false; assert(not V.HeadsUp(), "setting off"); ns.db.townServices = true
+  GetLibQuestieDB, UnitClass = nil, realUnitClass
+  ns.Spawns._reset(); V._reset(); PLAYER_POS = nil
+  print("services: nearest friendly vendor/trainer, bag and repair heads-ups")
+
+  -- Turn-in XP on the XP bar.
+  MainMenuExpBar = mock("MainMenuExpBar")
+  local realXP, realMax = UnitXP, UnitXPMax
+  UnitXP = function() return 400 end; UnitXPMax = function() return 1000 end
+  local realQXP = ns.QUEST_XP
+  ns.QUEST_XP = { [9101] = { ns.player.level, 300 }, [9102] = { ns.player.level - 9, 1000 } }
+  local realIDs, realComplete = ns.logIDs, ns.logComplete
+  ns.logIDs = { [9101] = "Ready One", [9102] = "Old One", [9103] = "Not Ready" }
+  ns.logComplete = { [9101] = true, [9102] = true }
+  local total, n = ns.ReadyXP()
+  assert(n == 2 and total == 300 + 200, "ready XP, scaled for a quest 9 levels below you: " .. total)
+  local from, to = ns.XPBar.Span()
+  assert(from == 0.4 and math.abs(to - 0.9) < 1e-9, "band from 40% to 90%")
+  ns.XPBar.Update(); assert(ns.XPBar.Shown(), "shown on the bar")
+  ns.db.turninXP = false; ns.XPBar.Update(); assert(not ns.XPBar.Shown(), "setting off"); ns.db.turninXP = true
+  ns.logIDs, ns.logComplete, ns.QUEST_XP, UnitXP, UnitXPMax = realIDs, realComplete, realQXP, realXP, realMax
+  MainMenuExpBar = nil
+  -- The modern interface: the XP bar is one of the status-tracking bars (not the reputation one).
+  local rep, xpb = mock("RepBar"), mock("ExpBar")
+  rawset(xpb, "ExhaustionTick", mock("tick")); rawset(xpb, "StatusBar", mock("ExpStatusBar"))
+  MainStatusTrackingBarContainer = { bars = { [1] = rep, [4] = xpb } }
+  ns.logIDs, ns.logComplete, ns.QUEST_XP = { [9101] = "Ready One" }, { [9101] = true }, { [9101] = { ns.player.level, 300 } }
+  UnitXP = function() return 400 end; UnitXPMax = function() return 1000 end
+  ns.XPBar.Update()
+  assert(ns.XPBar.Shown(), "on the modern XP bar")
+  ns.logIDs, ns.logComplete, ns.QUEST_XP, UnitXP, UnitXPMax = realIDs, realComplete, realQXP, realXP, realMax
+  ns.XPBar.Update(); MainStatusTrackingBarContainer = nil
+  print("xp bar: ready turn-in XP band")
+
+  -- New-spell toast and glow.
+  ActionButton7 = mock("ActionButton7"); rawset(ActionButton7, "action", 7)
+  local later, realAfter2 = {}, C_Timer.After
+  C_Timer.After = function(_, f) later[#later + 1] = f end
+  ns.Fire("SpellsPlaced", { { name = "Blizzard", id = 10, slot = 7 } })
+  assert(ns.SpellToast.Shown() and ns.SpellToast.Glowing("Blizzard"), "toast and glow")
+  for _, f in ipairs(later) do f() end
+  C_Timer.After = realAfter2
+  assert(not ns.SpellToast.Shown() and ns.SpellToast.Glowing("Blizzard"), "the toast goes after a few seconds; the glow stays")
+  local realGAI, realGSI0 = GetActionInfo, GetSpellInfo
+  GetActionInfo = function(slot) if slot == 7 then return "spell", 10 end end
+  GetSpellInfo = function(id) return id == 10 and "Blizzard" or nil end
+  fire("ACTIONBAR_SLOT_CHANGED", 7)
+  assert(ns.SpellToast.Glowing("Blizzard"), "the game saying the slot changed for the placement itself keeps it")
+  GetActionInfo, GetSpellInfo = realGAI, realGSI0
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", 10)
+  local realGSI = GetSpellInfo
+  GetSpellInfo = function(id) return id == 10 and "Blizzard" or nil end
+  fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", 10)
+  assert(not ns.SpellToast.Glowing("Blizzard"), "casting it ends the glow")
+  GetSpellInfo = realGSI; ActionButton7 = nil
+  print("spell toast: card and glow until cast")
+
+  -- Fast loot, talk options, interact key.
+  local looted = {}
+  GetNumLootItems = function() return 3 end
+  LootSlot = function(i) looted[#looted + 1] = i end
+  GetCVarBool = function(n) return n == "autoLootDefault" end
+  T = T + 1
+  assert(ns.FastLoot() == 3 and looted[1] == 3, "everything at once, last slot first")
+  GetCVarBool = function() return false end; T = T + 1
+  assert(ns.FastLoot() == 0, "not without auto loot")
+  GetCVarBool = function(n) return n == "autoLootDefault" end; T = T + 1
+  local realFS = ns.Services.FreeSlots
+  ns.Services.FreeSlots = function() return 0 end
+  assert(ns.FastLoot() == 0, "bags full: the loot window takes over")
+  ns.Services.FreeSlots = realFS
+  GetNumLootItems, LootSlot, GetCVarBool = nil, nil, nil
+  local picked
+  C_GossipInfo = { GetNumAvailableQuests = function() return 0 end, GetNumActiveQuests = function() return 0 end,
+    GetOptions = function() return { { name = "Show me where I can fly.", icon = 132057, gossipOptionID = 77 } } end,
+    SelectOption = function(id) picked = id end }
+  assert(ns.AutoGossip() == "taxi" and picked == 77, "flight master: straight to the map")
+  picked = nil
+  C_GossipInfo.GetOptions = function() return { { name = "Make this inn your home.", icon = 132052, gossipOptionID = 5 },
+    { name = "Let me browse your goods.", icon = 132060, gossipOptionID = 6 } } end
+  assert(ns.AutoGossip() == nil and picked == nil, "innkeeper: not unless the guide says to set your hearth")
+  C_GossipInfo.GetNumAvailableQuests = function() return 1 end
+  C_GossipInfo.GetOptions = function() return { { icon = 132057, gossipOptionID = 77 } } end
+  assert(ns.AutoGossip() == nil, "quests to see: no skipping")
+  C_GossipInfo = nil
+  local CV = { SoftTargetInteract = "0" }
+  C_CVar = { GetCVar = function(n) return CV[n] end, SetCVar = function(n, v) CV[n] = v end }
+  ns.db.softInteract = true; ns.ApplyInteract()
+  assert(CV.SoftTargetInteract == "3", "interact key on")
+  CV.SoftTargetInteract = "2"; ns.ApplyInteract()
+  assert(CV.SoftTargetInteract == "2", "changed in the game's options afterwards: left alone")
+  ns.db.softInteract = false; ns.ApplyInteract()
+  assert(CV.SoftTargetInteract == "0" and ns.db.softInteractPrev == nil, "off: put back")
+  C_CVar = nil
+  assert(not ns.InteractSupported(), "a client without it says so")
+  print("qol: fast loot, talk options, interact key")
+
+  -- Upgrade arrows on bag items.
+  local G = ns.Gear
+  local realUp = G.Upgrade
+  G.Upgrade = function(link) return link == "item:good" and 12 or (link == "item:meh" and 1) or nil end
+  local realLink = C_Container.GetContainerItemLink
+  C_Container.GetContainerItemLink = function(bag, slot) return slot == 1 and "item:good" or "item:meh" end
+  ns.db.gearAdvisor = true
+  local b1, b2 = mock("b1"), mock("b2")
+  rawset(b1, "GetID", function() return 1 end); rawset(b2, "GetID", function() return 2 end)
+  ContainerFrame1 = mock("ContainerFrame1"); rawset(ContainerFrame1, "Items", { b1, b2 })
+  rawset(ContainerFrame1, "GetID", function() return 0 end)
+  G.RefreshBagArrows()
+  assert(rawget(b1, "cgUpgrade") and b1.cgUpgrade._shown and not rawget(b2, "cgUpgrade"), "arrow on the upgrade only")
+  ns.db.bagArrows = false; ns.Fire("SettingsChanged")
+  assert(not b1.cgUpgrade._shown, "setting off: gone")
+  ns.db.bagArrows = true
+  G.Upgrade, C_Container.GetContainerItemLink, ContainerFrame1 = realUp, realLink, nil
+  print("bag arrows: green arrow on upgrades")
+
+  -- The tracker's Learn button for the next talent.
+  local realPending, realUnspent = ns.PendingTalent, ns.UnspentTalentPoints
+  local info = { tab = 2, index = 5, rank = 0, maxRank = 5 }
+  ns.PendingTalent = function() return 10, { "Improved Fireball", 1, "Fire" }, info, true end
+  ns.UnspentTalentPoints = function() return 1 end
+  local learned
+  LearnTalent = function(tab, i) learned = { tab, i } end
+  local realScan = ns.ScanTalents
+  ns.ScanTalents = function() ns.talents.byName["Improved Fireball"] = { rank = 1, maxRank = 5 } end
+  assert(ns.CanLearnTalent(), "a point and a pick for a level you have")
+  assert(ns.LearnPlannedTalent() and learned[1] == 2 and learned[2] == 5, "learns tab 2, talent 5")
+  ns.PendingTalent = function() return 11, { "Improved Fireball", 2, "Fire" }, info, false end
+  assert(not ns.CanLearnTalent(), "not next level's pick")
+  LearnTalent = nil; assert(not ns.CanLearnTalent(), "no LearnTalent in this client: the Talents button stays")
+  -- Modern talent trees: the exact node, staged then applied. LearnTalent isn't used for them.
+  local realSource = ns.talentSource
+  ns.talentSource = "C_Traits"
+  LearnTalent = function() error("LearnTalent must not be used with trait trees") end
+  ns.PendingTalent = function() return 10, { "Improved Fireball", 1, "Fire" }, info, true end
+  assert(not ns.CanLearnTalent(), "trait tree, no node known: no Learn")
+  info.node, info.entry, info.config, info.tree = 9001, 9101, 77, 5
+  local staged, committed
+  C_Traits = { PurchaseRank = function(c, n) staged = { c, n }; return true end, GetNodeInfo = function() return { type = 0 } end }
+  C_ClassTalents = { CommitConfig = function(c) committed = c; return true end }
+  ns.talents.byName["Improved Fireball"] = nil
+  assert(ns.CanLearnTalent() and ns.LearnPlannedTalent(), "trait tree: Learn")
+  assert(staged[1] == 77 and staged[2] == 9001 and committed == 77, "the plan's node, then applied")
+  C_Traits.PurchaseRank = function() return false end; committed = nil
+  ns.talents.byName["Improved Fireball"] = nil
+  ns.ScanTalents = function() end
+  ns.LearnPlannedTalent()
+  assert(committed == nil, "can't stage it: nothing applied")
+  C_Traits, C_ClassTalents, LearnTalent, ns.talentSource = nil, nil, nil, realSource
+  ns.PendingTalent, ns.UnspentTalentPoints, ns.ScanTalents = realPending, realUnspent, realScan
+  ns.talents.byName["Improved Fireball"] = nil
+  print("talents: Learn button for the next planned talent")
+end
+
 -- /cguide perf: times what runs and reports it.
 SlashCmdList.COFFEYGUIDE("perf 30")
 assert(ns.perfState.on, "measuring")

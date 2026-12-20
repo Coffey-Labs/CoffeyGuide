@@ -116,7 +116,8 @@ local function TurninLabel(s, near)
 end
 
 local function FlightLabel()
-  local to, left, estimate = ns.Flight and ns.Flight.Active()
+  local to, left, estimate
+  if ns.Flight then to, left, estimate = ns.Flight.Active() end
   if not to then return nil end
   return ns.C("cur") .. "FLYING|r  |cffaaaaaa" .. to:upper() .. "|r"
     .. (left and ("   " .. ns.C("good") .. (estimate and "~" or "") .. ns.FormatClock(left) .. " LEFT|r") or "")
@@ -594,7 +595,8 @@ local function BuildHeadsUp()
   h.text = UI.Text(h, "GameFontHighlightSmall")
   h.text:SetPoint("LEFT", h.icon, "RIGHT", 6, 0); h.text:SetWidth(W - 110)
   if h.text.SetMaxLines then h.text:SetMaxLines(2) end
-  h.btn = UI.Button(h, "", 62, function() if h.onClick then h.onClick() end end)
+  -- onButton: what only the button does (Learn spends a point; the row itself just opens talents).
+  h.btn = UI.Button(h, "", 62, function() local f = h.onButton or h.onClick; if f then f() end end)
   h.btn:SetHeight(20); h.btn:SetPoint("RIGHT", 0, 0)
   h:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   h:SetScript("OnClick", function(_, button)
@@ -974,17 +976,28 @@ local function HeadsUp(step)
       tipTitle = "Make room in your quest log",
       tipLines = { "The Quest Log tab lists quests the guide won't turn in and grey ones, with an Abandon button." } }
   end
+  local sv = ns.Services and ns.Services.RepairHeadsUp()
+  if sv then return sv end
   local L, plan, info, behind
   if ns.db.talentAdvice then L, plan, info, behind = ns.PendingTalent() end
   local unspent = plan and ns.UnspentTalentPoints() or 0
   if plan and (unspent > 0 or behind) then
+    local learn = unspent > 0 and ns.db.learnTalent ~= false and ns.CanLearnTalent()
     local head = unspent > 0 and (ns.C("good") .. (unspent == 1 and "1 talent point:" or (unspent .. " talent points:")) .. "|r ")
                  or (ns.C("warn") .. "Missing talent:|r ")
     return { icon = info and info.icon or "Interface\\Icons\\INV_Misc_QuestionMark",
       text = head .. ns.TalentText(plan) .. "  |cff808080(" .. (plan[3] or "") .. ")|r",
-      button = "Talents", onClick = function() if ToggleTalentFrame then ToggleTalentFrame() end end,
-      tipTitle = "Talent plan", tipLines = { "Click to open your talents. The next pick glows in the talent window." } }
+      button = learn and "Learn" or "Talents",
+      onClick = function() if ToggleTalentFrame then ToggleTalentFrame() end end,
+      onButton = learn and function()
+        if not ns.LearnPlannedTalent() and ToggleTalentFrame then ToggleTalentFrame() end
+      end or nil,
+      tipTitle = "Talent plan",
+      tipLines = learn and { "Learn takes " .. ns.TalentText(plan) .. " now. Click the line to open your talents instead." }
+        or { "Click to open your talents. The next pick glows in the talent window." } }
   end
+  local bags = ns.Services and ns.Services.BagsHeadsUp()
+  if bags then return bags end
   local open = ns.StillOpen()
   if #open > 0 then
     local st = ns.route[open[1]]
@@ -1029,7 +1042,8 @@ local function HeadsUp(step)
       tipTitle = (dst.title or "Dungeon") .. " quests",
       tipLines = { dst.text or "", "Pick them up before you go in. Right-click to stop reminding you about this dungeon." } }
   end
-  local chain, astep, ai = ns.AttunementHint and ns.AttunementHint(step)
+  local chain, astep, ai
+  if ns.AttunementHint then chain, astep, ai = ns.AttunementHint(step) end
   if chain then
     local target = astep.wp and ns.AttuneTarget(chain, astep, ai) or nil
     return { icon = "Interface\\Icons\\INV_Misc_Key_14",
@@ -1315,6 +1329,7 @@ local function Refresh()
     h.icon:SetTexture(hu.icon)
     h.text:SetText(hu.text)
     h.onClick, h.onRightClick, h.tipTitle, h.tipLines = hu.onClick, hu.onRightClick, hu.tipTitle, hu.tipLines
+    h.onButton = hu.onButton
     h.btn:SetShown(hu.button ~= nil)
     if hu.button then h.btn:SetText(hu.button) end
     h.text:SetWidth(hu.button and (W - 110) or (W - 46))

@@ -131,7 +131,8 @@ function ns.PartyStatus()
       local title = ns.STEP_TITLES and ns.STEP_TITLES[m.step]
       if title then where = "on " .. title end
     end
-    local _, class = UnitClass and UnitClass(name)
+    local class
+    if UnitClass then class = select(2, UnitClass(name)) end
     out[#out + 1] = { name = ShortName(name), class = class, level = m.level, where = where or "on the route" }
   end
   table.sort(out, function(a, b) return a.name < b.name end)

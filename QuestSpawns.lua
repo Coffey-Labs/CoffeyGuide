@@ -220,6 +220,16 @@ function S.ForNpc(npcID)
   return out
 end
 
+-- For other modules (Services.lua): the QuestieDB handle, and one NPC's spawns by UI map.
+function S.Lib() return Lib() end
+function S.NpcPoints(npcID)
+  if not (npcID and Lib()) then return nil end
+  local into = {}
+  AddSpawns(into, Call(lib.Npc, "spawns", npcID), nil)
+  return into
+end
+function S.Call(db, field, id) return Call(db, field, id) end
+
 -- The NPC ID in a creature's GUID ("Creature-0-...-<npcID>-<spawnUID>").
 function S.NpcID(guid)
   if type(guid) ~= "string" then return nil end
