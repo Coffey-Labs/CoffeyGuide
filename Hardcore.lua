@@ -132,6 +132,7 @@ function H.Diagnose()
   if type(ga) == "table" then
     d.bnRealm, d.bnRealmID, d.bnRichPresence = ga.realmDisplayName, ga.realmID, ga.richPresence
   end
+  if ns.SelfFound then ns.SelfFound.Diagnose(d) end
   if ns.char then ns.char.hcDiag = d end
   return d
 end
@@ -160,6 +161,12 @@ function H.Slash(arg)
     if d.bnRealm or d.bnRichPresence then
       ns.Print(("Battle.net: %s (ID %s) %s"):format(tostring(d.bnRealm), tostring(d.bnRealmID), tostring(d.bnRichPresence or "")))
     end
+    ns.Print("Self-Found: " .. tostring(d.selfFound) .. (d.selfFoundBy and (" (" .. d.selfFoundBy .. ")") or ""))
+    local api = {}
+    for k, v in pairs(d.selfFoundApi or {}) do api[#api + 1] = k .. "=" .. v end
+    table.sort(api)
+    if #api > 0 then ns.Print("C_GameRules Self-Found: " .. table.concat(api, ", ")) end
+    ns.Print("Buffs: " .. (#(d.buffs or {}) > 0 and table.concat(d.buffs, ", ") or "none"))
     ns.Print("Saved in CoffeyGuideCharDB.hcDiag.")
   end
 end

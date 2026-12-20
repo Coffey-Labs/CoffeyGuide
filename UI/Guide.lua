@@ -348,12 +348,14 @@ local function AddItemRow(list, it)
   local alts = {}
   for _, a in ipairs(it.alt or {}) do alts[#alts + 1] = a[1] end
   local have = Owned(it.id)
+  local sfNote = ns.IsSelfFound() and ns.SelfFound.GearNote(it)
   list:Add({
     icon = ItemIcon(it.id),
     status = have and UI.STATUS.done or nil,
     title = title,
     sub = "|cffffd100" .. (it.slot or "") .. "|r  " .. (it.source or "") ..
-          (#alts > 0 and ("\n|cff808080Alternatives: " .. table.concat(alts, ", ") .. "|r") or ""),
+          (#alts > 0 and ("\n|cff808080Alternatives: " .. table.concat(alts, ", ") .. "|r") or "") ..
+          (sfNote and ("\n" .. sfNote) or ""),
     right = have and (ns.C("good") .. "owned|r") or nil, rightWidth = 50,
     onEnter = function(self)
       if not it.id then return end
@@ -378,7 +380,8 @@ function render.gear(list)
   SetSelector(opts, chosen, function(v) sel.gear = v; ns.Fire("RefreshGuide") end)
   local items = specs[chosen]
   if not items then Header("Gear & BiS", "No gear data for your class."); return end
-  Header("Gear: " .. chosen, "Leveling upgrades and pre-raid best in slot. Owned items are ticked. Hover for tooltips.")
+  Header("Gear: " .. chosen, "Leveling upgrades and pre-raid best in slot. Owned items are ticked. Hover for tooltips."
+    .. (ns.IsSelfFound() and ("\n" .. ns.C("warn") .. "Self-Found:|r no trading, mail or Auction House. Crafted picks need your own profession, with mats you gather.") or ""))
 
   local level = ns.player.level or 1
   local function show(it) return not it.faction or it.faction == ns.player.faction end
@@ -782,9 +785,17 @@ function ns.BuildSettings(parent)
     function(v) local n = math.floor(v + 0.5); return n == 0 and "any" or (n == 1 and "1 level" or (n .. " levels")) end)
   margin:SetPoint("TOPLEFT", 384, -(y - 8))
   y = y + 32
+  Label("Self-Found", 0, y)
+  local sfMode = UI.Segmented(c, {
+    { label = "Automatic", value = "auto", tip = "On when the game says this character is Self-Found (the Self-Found buff)." },
+    { label = "On", value = "on", tip = "No trading, mail or Auction House: the Gear tab marks crafted picks you can't make and suggests one you can get." },
+    { label = "Off", value = "off", tip = "Gear advice as usual." },
+  }, ns.SelfFound.Choice, function(v) ns.SelfFound.SetChoice(v); changed() end)
+  sfMode:SetPoint("TOPLEFT", 58, -y)
+  y = y + 32
   local hcNote = UI.Text(c, "GameFontDisableSmall")
   hcNote:SetWidth(360); hcNote:SetPoint("TOPLEFT", 58, -y)
-  hcNote:SetText("For this character. /cguide hardcore shows what the game reports.")
+  hcNote:SetText("For this character. /cguide hardcore diag shows what the game reports.")
   y = y + 30
 
   for _, sec in ipairs(SECTIONS) do

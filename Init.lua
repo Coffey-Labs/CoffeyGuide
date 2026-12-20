@@ -24,10 +24,16 @@ function ns.AddQuestPlan(parentID, steps)
   ns.PLANS[parentID] = list
 end
 
+-- Where each gear pick comes from, by item ID, for every class (kept after the other classes' lists
+-- are dropped): Self-Found looks up the alternatives it suggests here.
+ns.GEAR_SOURCE = {}
 function ns.AddGear(class, spec, items)
   ns.GEAR[class] = ns.GEAR[class] or {}
   local list = ns.GEAR[class][spec] or {}
-  for _, it in ipairs(items) do list[#list + 1] = it end
+  for _, it in ipairs(items) do
+    list[#list + 1] = it
+    if it.id and it.source and not ns.GEAR_SOURCE[it.id] then ns.GEAR_SOURCE[it.id] = it.source end
+  end
   ns.GEAR[class][spec] = list
 end
 

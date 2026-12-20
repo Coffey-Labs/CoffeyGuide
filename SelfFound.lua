@@ -1,0 +1,194 @@
+-- Coffey's Leveling Guide: Self-Found (a WoW Forever Hardcore option, from February 2027).
+--
+-- A Self-Found character can't trade, use mail or the Auction House: gear comes from drops, quests,
+-- vendors, reputation, or the character's own crafting with mats it gathered. It's chosen at
+-- character creation and can be turned off (for good) at a city vendor, so it's watched live.
+--
+-- Detection: the game's own answer when the client has one, else the Self-Found buff, else the
+-- player's choice. Neither the API nor the buff's spell ID is known for WoW Forever yet: Classic
+-- Era's buff is "Self-Found Adventurer" (spell 431567, unverified for Forever), and the buff is
+-- also matched by name (English clients only). /cguide hardcore diag saves the player's buffs and
+-- any C_GameRules function named SelfFound in CoffeyGuideCharDB.hcDiag, for checking on the PTR.
+-- ns.char.selfFound: nil = automatic, true = on, false = off.
+local ADDON, ns = ...
+
+ns.SelfFound = {}
+local SF = ns.SelfFound
+
+local BUFF_IDS = { 431567 }
+local API_NAMES = { "IsSelfFoundActive", "IsSelfFound" }   -- "...Allowed" says what the realm permits, not the character
+
+local function Try(f, ...)
+  if type(f) ~= "function" then return nil end
+  local ok, v = pcall(f, ...)
+  if ok then return v end
+end
+
+local function BuffAt(i)
+  if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+    local a = Try(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+    if type(a) == "table" then return a.name, a.spellId end
+    return nil
+  end
+  if UnitBuff then
+    local ok, name, _, _, _, _, _, _, _, id = pcall(UnitBuff, "player", i)
+    if ok then return name, id end
+  end
+end
+
+local function HasBuff()
+  if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+    for _, id in ipairs(BUFF_IDS) do
+      if Try(C_UnitAuras.GetPlayerAuraBySpellID, id) then return true, "buff " .. id end
+    end
+  end
+  for i = 1, 40 do
+    local name, id = BuffAt(i)
+    if not name then break end
+    if name:find("Self%-Found") or ns.Contains(BUFF_IDS, id) then return true, "buff " .. name end
+  end
+  return false
+end
+
+local detected, detectedBy
+function SF.Detect()
+  detected, detectedBy = nil, nil
+  for _, n in ipairs(API_NAMES) do
+    local v = C_GameRules and Try(C_GameRules[n])
+    if v ~= nil then detected, detectedBy = v and true or false, "C_GameRules." .. n; return detected, detectedBy end
+  end
+  local has, by = HasBuff()
+  if has then detected, detectedBy = true, by end
+  return detected, detectedBy
+end
+
+function SF.Detected() return detected, detectedBy end
+
+function SF.Active()
+  local c = ns.char
+  if c and c.selfFound ~= nil then return c.selfFound end
+  return detected == true
+end
+ns.IsSelfFound = SF.Active
+
+function SF.Choice()
+  local v = ns.char and ns.char.selfFound
+  if v == nil then return "auto" end
+  return v and "on" or "off"
+end
+
+function SF.SetChoice(v)
+  if not ns.char then return end
+  if v == "on" then ns.char.selfFound = true elseif v == "off" then ns.char.selfFound = false else ns.char.selfFound = nil end
+  ns.Fire("SelfFoundChanged", SF.Active())
+  ns.Fire("RefreshGuide")
+end
+
+-- Re-checked when the player's buffs change (at most once a second): Self-Found can be dropped mid-run.
+local pending
+local function Recheck()
+  pending = nil
+  local before = SF.Active()
+  SF.Detect()
+  if SF.Active() ~= before then ns.Fire("SelfFoundChanged", SF.Active()); ns.Fire("RefreshGuide") end
+end
+SF.Recheck = Recheck
+
+local ev = CreateFrame("Frame")
+if ev.RegisterUnitEvent then ev:RegisterUnitEvent("UNIT_AURA", "player") else ev:RegisterEvent("UNIT_AURA") end
+ev:SetScript("OnEvent", function(_, _, unit)
+  if unit and unit ~= "player" then return end
+  if pending or not ns.char then return end
+  pending = true
+  if C_Timer and C_Timer.After then C_Timer.After(1, Recheck) else Recheck() end
+end)
+
+ns.On("Login", function() SF.Detect() end)
+
+-- For /cguide hardcore diag.
+function SF.Diagnose(d)
+  d.selfFoundApi = {}
+  if type(C_GameRules) == "table" then
+    for k, f in pairs(C_GameRules) do
+      if type(k) == "string" and k:find("SelfFound") and type(f) == "function" then
+        local ok, v = pcall(f)
+        d.selfFoundApi[k] = ok and tostring(v) or "error"
+      end
+    end
+  end
+  d.buffs = {}
+  for i = 1, 40 do
+    local name, id = BuffAt(i)
+    if not name then break end
+    d.buffs[#d.buffs + 1] = tostring(name) .. " (" .. tostring(id) .. ")"
+  end
+  local got, by = SF.Detect()
+  d.selfFound = got == nil and "can't tell" or tostring(got)
+  d.selfFoundBy = by
+end
+
+function SF.Slash(arg)
+  arg = (arg or ""):lower()
+  if arg == "on" or arg == "off" or arg == "auto" then
+    SF.SetChoice(arg)
+  elseif arg ~= "" then
+    ns.Print("/cguide selffound [on | off | auto]")
+    return
+  end
+  local got, by = SF.Detect()
+  ns.Print(("Self-Found: %s (%s)."):format(SF.Active() and "on" or "off", SF.Choice() == "auto" and "automatic" or "your choice"))
+  ns.Print("The game says: " .. (got and ("Self-Found (" .. by .. ")") or "can't tell")
+    .. ". /cguide hardcore diag lists your buffs.")
+end
+
+---------------------------------------------------------------------------
+-- Gear: what a Self-Found character can get. Sources in the gear data read "Crafted: Tailoring 310
+-- (BoP, crafter only)", "Drop: ...", "Quest: ...", "Vendor: ...", "Rep: ...". Only crafted items
+-- depend on you: Self-Found can use what it crafts itself, so it needs that profession.
+---------------------------------------------------------------------------
+-- source -> profession, skill (nil when it isn't crafted)
+function SF.Crafted(source)
+  local prof, skill = (source or ""):match("^Crafted:%s*(%a+)%s*(%d*)")
+  if prof then return prof, tonumber(skill) end
+end
+
+local function MyRank(prof)
+  for _, p in ipairs(ns.profs or {}) do
+    if p.name and p.name:lower() == prof:lower() then return p.rank or 0 end
+  end
+end
+
+-- Whether Self-Found can get an item from this source: true, or false and the profession it needs.
+function SF.Gettable(source)
+  if not source then return nil end   -- unknown
+  local prof, skill = SF.Crafted(source)
+  if not prof then return true end
+  local rank = MyRank(prof)
+  if rank then return true, prof, skill, rank end
+  return false, prof, skill
+end
+
+-- For a gear list entry: a note for the Gear tab, and the first alternative Self-Found can get when
+-- the pick itself needs a profession you don't have. Alternatives carry no source of their own;
+-- one is known when it's a main pick elsewhere in the gear data (ns.GEAR_SOURCE, every class).
+function SF.GearNote(it)
+  local ok, prof, skill, rank = SF.Gettable(it.source)
+  if ok == nil then return nil end
+  if ok and prof then
+    if skill and rank < skill then
+      return ns.C("warn") .. ("Self-Found: you can make this at %s %d (you're %d)."):format(prof, skill, rank) .. "|r"
+    end
+    return ns.C("good") .. ("Self-Found: you can make this (%s)."):format(prof) .. "|r"
+  end
+  if ok then return nil end
+  local note = ns.C("bad") .. ("Self-Found: needs your own %s%s."):format(prof, skill and (" " .. skill) or "") .. "|r"
+  local unknown = 0
+  for _, a in ipairs(it.alt or {}) do
+    local src = ns.GEAR_SOURCE and ns.GEAR_SOURCE[a[2]]
+    local aok = SF.Gettable(src)
+    if aok then return note .. "\n" .. ns.C("good") .. "Self-Found pick:|r " .. a[1] .. "  |cff808080" .. src .. "|r", a end
+    if aok == nil then unknown = unknown + 1 end
+  end
+  if unknown > 0 then return note .. "  |cff808080Check where the alternatives come from.|r" end
+  return note
+end

@@ -49,6 +49,9 @@ uses that name and the `/fg` command.
   Hardcore, or set it in Settings or with `/cguide hardcore on`): quests too risky to do alone
   are left out of the route, and the tracker warns before escorts, elites and quests more than
   a level above you. `/cguide hardcore diag` shows what the game reports.
+- **Self-Found** (on by itself with the Self-Found buff, or `/cguide selffound on`): the Gear tab
+  marks crafted picks that need a profession you don't have, and suggests an alternative you can
+  get from drops, quests, vendors or reputation.
 - **Optional automation** (off by default): fast loot, skipping the talk with flight masters,
   vendors and trainers, and the modern client's interact key.
 - **Spawn dots** (with the QuestieDB addon enabled; Questie itself can stay off): a dot for

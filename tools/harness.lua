@@ -1928,6 +1928,75 @@ do
   print("hardcore: detection, filtering and warnings; " .. tagged .. " skip rows on this route")
 end
 
+-- Self-Found: the game's answer, else the buff, else the player's choice; gear it can get.
+do
+  local SF = ns.SelfFound
+  local forced = ns.char.selfFound; ns.char.selfFound = nil
+  assert(SF.Choice() == "auto" and SF.Detect() == nil and not ns.IsSelfFound(), "no API, no buff: off")
+  local buffs = {}
+  C_UnitAuras = { GetAuraDataByIndex = function(_, i) return buffs[i] end }
+  buffs[1] = { name = "Well Fed", spellId = 19705 }
+  assert(SF.Detect() == nil, "other buffs don't count")
+  buffs[2] = { name = "Self-Found Adventurer", spellId = 999 }
+  assert(SF.Detect() == true and select(2, SF.Detected()):find("Self%-Found Adventurer"), "the buff by name")
+  buffs[2] = { name = "Autodidacte", spellId = 431567 }
+  assert(SF.Detect() == true, "the buff by spell ID (any language)")
+  C_UnitAuras.GetPlayerAuraBySpellID = function(id) return id == 431567 and {} or nil end
+  buffs[2] = nil
+  assert(SF.Detect() == true and select(2, SF.Detected()) == "buff 431567", "the buff by spell lookup")
+  C_GameRules = { IsSelfFoundActive = function() return false end, IsSelfFoundAllowed = function() return true end }
+  assert(SF.Detect() == false and not ns.IsSelfFound(), "the game's answer wins over the buff")
+  C_GameRules = { IsSelfFoundAllowed = function() return true end }
+  C_UnitAuras.GetPlayerAuraBySpellID = nil
+  assert(SF.Detect() == nil, "what the realm allows isn't what the character is")
+  -- Dropped mid-run: the buff goes and the guide follows.
+  buffs[2] = { name = "Self-Found Adventurer", spellId = 431567 }; SF.Recheck()
+  local changes = 0
+  ns.On("SelfFoundChanged", function() changes = changes + 1 end)
+  assert(ns.IsSelfFound(), "on with the buff")
+  buffs[2] = nil; SF.Recheck()
+  assert(not ns.IsSelfFound() and changes == 1, "off once the buff goes")
+  SlashCmdList.COFFEYGUIDE("selffound on")
+  assert(ns.char.selfFound == true and ns.IsSelfFound() and changes == 2, "the player's choice")
+  buffs[2] = { name = "Self-Found Adventurer", spellId = 431567 }
+  SlashCmdList.COFFEYGUIDE("hardcore diag")
+  local d = ns.char.hcDiag
+  assert(d.selfFoundApi.IsSelfFoundAllowed == "true" and #d.buffs == 2 and d.buffs[2]:find("431567"), "diagnostics: API and buffs")
+
+  -- Gear notes.
+  local realProfs, realSrc = ns.profs, ns.GEAR_SOURCE
+  ns.GEAR_SOURCE = { [9001] = "Crafted: Tailoring 300", [9002] = "Drop: Somebody, Some Dungeon" }
+  local it = { source = "Crafted: Tailoring 310 (BoP, crafter only)", alt = { { "Other Robe", 9001 }, { "Found Robe", 9002 } } }
+  ns.profs = {}
+  local note, pick = SF.GearNote(it)
+  assert(note:find("needs your own Tailoring 310") and pick and pick[1] == "Found Robe", "can't make it: the first alternative you can get")
+  ns.profs = { { name = "Tailoring", rank = 285 } }
+  note, pick = SF.GearNote(it)
+  assert(note:find("make this at Tailoring 310") and note:find("285") and not pick, "your profession, not yet high enough")
+  ns.profs = { { name = "Tailoring", rank = 310 } }
+  assert(SF.GearNote(it):find("you can make this"), "your own craft")
+  assert(SF.GearNote({ source = "Quest: Voodoo Feathers" }) == nil, "quest rewards need no note")
+  ns.profs = {}
+  assert(SF.GearNote({ source = "Crafted: Leatherworking 320", alt = { { "Mystery", 424242 } } }):find("Check where"), "unknown alternatives")
+  ns.GEAR_SOURCE = realSrc
+
+  -- The real gear lists for this class: every crafted pick gets a note.
+  local crafted, picks = 0, 0
+  for _, list in pairs(ns.GEAR[ns.player.class] or {}) do
+    for _, g in ipairs(list) do
+      local n, p = SF.GearNote(g)
+      if SF.Crafted(g.source) then crafted = crafted + 1; assert(n, "crafted pick without a note: " .. tostring(g.item)) end
+      if p then picks = picks + 1 end
+    end
+  end
+  SlashCmdList.COFFEYGUIDE("gear")
+  ns.profs = realProfs
+  SlashCmdList.COFFEYGUIDE("selffound auto")
+  C_UnitAuras, C_GameRules = nil, nil; SF.Recheck()
+  ns.char.selfFound = forced
+  print(("selffound: detection and gear notes; %d crafted picks for this class, %d with a Self-Found pick"):format(crafted, picks))
+end
+
 -- /cguide perf: times what runs and reports it.
 SlashCmdList.COFFEYGUIDE("perf 30")
 assert(ns.perfState.on, "measuring")

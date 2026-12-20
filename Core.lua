@@ -1082,6 +1082,8 @@ SlashCmdList.COFFEYGUIDE = function(msg)
   elseif ns.Services and ns.Services.KINDS[msg == "repairs" and "repair" or msg == "innkeeper" and "inn" or msg] then
     ns.Services.Point(msg == "repairs" and "repair" or msg == "innkeeper" and "inn" or msg)
   elseif msg == "talentdebug" then ns.TalentDebug()
+  elseif msg == "selffound" or msg == "sf" or msg:match("^selffound ") or msg:match("^sf ") then
+    ns.SelfFound.Slash(msg:match("^%S+%s+(.*)$"))
   elseif msg == "hardcore" or msg == "hc" or msg:match("^hardcore ") or msg:match("^hc ") then
     ns.Hardcore.Slash(msg:match("^%S+%s+(.*)$"))
   elseif msg == "welcome" then ns.Fire("ShowWelcome", true)
@@ -1103,7 +1105,7 @@ SlashCmdList.COFFEYGUIDE = function(msg)
     Print("/cguide - show/hide tracker   /cguide guide | talents | spec | gear | prof | quests | gold | dungeons | settings")
     Print("/cguide next | prev | check | compact | list | lock | unlock   /cguide wp - arrow to this objective   /cguide way x y [note]   /cguide pace   /cguide sync   /cguide welcome")
     Print("/cguide vendor | repair | inn | trainer | flight - arrow to the nearest one (needs QuestieDB)")
-    Print("/cguide hardcore [on | off | auto | diag] - Hardcore mode for this character")
+    Print("/cguide hardcore [on | off | auto | diag] - Hardcore mode for this character   /cguide selffound [on | off | auto]")
     Print("/cguide reset   /cguide resetpos   /cguide talentdebug   /cguide support")
   end
 end

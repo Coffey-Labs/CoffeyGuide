@@ -47,6 +47,7 @@ Data\questinfo.lua
 
 Core.lua
 Hardcore.lua
+SelfFound.lua
 Plans.lua
 Attunements.lua
 Detect.lua
