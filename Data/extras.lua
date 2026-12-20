@@ -70,16 +70,21 @@ ns.AddSteps{
   { id = "g_gathering", min = 5, max = 60, kind = "gold", optional = true,
     title = "Two gatherers while leveling",
     text = "Herbalism sells from day one; Mining feeds 3 crafters; Skinning suits classes that kill a lot. Sell raw mats to players a few levels behind you. Legacy Bountiful Harvest raises Scarce material finds.",
+    sfTitle = "Gather for your own crafts",
+    sfText = "Self-Found can't buy mats, so pair each gathering skill with the craft that uses it: Mining + Blacksmithing or Engineering, Skinning + Leatherworking, Herbalism + Alchemy. Spare mats go to vendors or Waylaid Crates. Legacy Bountiful Harvest raises Scarce material finds.",
     source = WM .. "/guides/best-professions-for-gold" },
 
   { id = "g_scarce", min = 10, max = 60, kind = "gold", optional = true,
     title = "Scarce materials",
     text = "Forever bonus drops from normal nodes/skins: Frilled Lichen/Rosecap/Stranglevine, Pyrite/Bauxite/Pitchblende, Pristine Leather/Hide/Scale. Lichen > Cerulean Dye (128 recipes). Don't dump them all in week one.",
+    sfText = "Forever bonus drops from normal nodes/skins: Frilled Lichen/Rosecap/Stranglevine, Pyrite/Bauxite/Pitchblende, Pristine Leather/Hide/Scale. Self-Found can't buy them, so keep yours for your own recipes: Lichen > Cerulean Dye (128 recipes), Pristine skins for Leatherworking.",
     source = WM .. "/guides/scarce-materials" },
 
   { id = "g_ah_rules", min = 10, max = 60, kind = "gold", optional = true,
     title = "AH and vendor changes",
     text = "Nov 10: AH minimum deposit now 1 copper (was 1s), so cheap mats are worth listing. Vendor price of crafted LW/Tailoring/BS armor cut: never craft to vendor. Racial vendor mounts are now BoP. Sell bags, dyes, crate mats.",
+    sfTitle = "Vendors only",
+    sfText = "Self-Found has no Auction House, trading or mail: what you don't use goes to a vendor. Nov 10: vendor price of crafted LW/Tailoring/BS armor cut, so craft only what you'll wear. Racial vendor mounts are now BoP.",
     source = WT .. "/news/class-economy-changes-wow-forever-hotfixes-for-november-10/" },
 
   { id = "g_crates_a", min = 10, max = 60, kind = "gold", optional = true, faction = "Alliance",
@@ -87,6 +92,7 @@ ns.AddSteps{
     title = "Waylaid Crates (Alliance)",
     text = "Mobs drop empty Waylaid Crates (Expert from 20, Artisan from 35). Fill with cloth/ore/herbs/leather or crafts, turn in to Marcy Baker for 50 Merchant's Favor + rep (recipes). Or sell empty crates and the mats they need. Since Dec 8 Craftsman's Writs are one-time quests with more rep and gold, and after Shipping Label she offers You're Hired! (3 more stocked crates: 3000 rep, 25 Favor) and Special Deliveries (3 writs: 4000 rep, 30 Favor, a Sealed Writ).",
     wp = { { 1433, 9.8, 71.0, "Marcy Baker" } },
+    sfCut = { "Or sell empty crates and the mats they need. " },
     source = WH .. "/professions/merchants-favor/" },
 
   { id = "g_crates_h", min = 10, max = 60, kind = "gold", optional = true, faction = "Horde",
@@ -94,6 +100,7 @@ ns.AddSteps{
     title = "Waylaid Crates (Horde)",
     text = "Mobs drop empty Waylaid Crates (Expert from 20, Artisan from 35). Fill with cloth/ore/herbs/leather or crafts, turn in to Dokimi for 50 Merchant's Favor + rep (recipes). Or sell empty crates and the mats they need. Since Dec 8 Craftsman's Writs are one-time quests with more rep and gold, and after Shipping Label Dokimi offers You're Hired! (3 more stocked crates: 3000 rep, 25 Favor) and Special Deliveries (3 writs: 4000 rep, 30 Favor, a Sealed Writ).",
     wp = { { 1413, 50.2, 29.4, "Dokimi" } },
+    sfCut = { "Or sell empty crates and the mats they need. " },
     source = WH .. "/professions/merchants-favor/" },
 
   { id = "g_band_10_20", min = 10, max = 25, kind = "gold", optional = true,
@@ -137,6 +144,7 @@ ns.AddSteps{
     zone = "Riverglades", map = 2548,
     title = "Riverglades (35-45)",
     text = "New 35-45 zone, 150+ quests = good quest gold. Beta reports: a Riverglades vendor sells all nine Scarce materials at a fixed price (unconfirmed live) - check before paying AH prices. Nov 11 hotfix nerfed several Twilight mobs here.",
+    sfText = "New 35-45 zone, 150+ quests = good quest gold. Beta reports: a Riverglades vendor sells all nine Scarce materials at a fixed price (unconfirmed live): for Self-Found the only way to buy them. Nov 11 hotfix nerfed several Twilight mobs here.",
     source = WM .. "/guides/scarce-materials" },
 
   { id = "g_band_40_50", min = 40, max = 50, kind = "gold", optional = true,

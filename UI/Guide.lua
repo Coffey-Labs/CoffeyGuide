@@ -479,14 +479,20 @@ function render.extras(list)
   for _, grp in ipairs(groups) do
     local any = false
     for _, t in ipairs(ns.tips) do
-      if t.kind == grp[1] then
-        if not any then list:Add({ header = true, title = grp[2] }); any = true end
+      if t.kind == grp[1] and ns.SelfFound.TipShown(t) then
+        if not any then
+          list:Add({ header = true, title = grp[2] }); any = true
+          if grp[1] == "gold" and ns.IsSelfFound() then
+            list:Add({ title = ns.C("warn") .. "Self-Found:|r no Auction House, trading or mail. Gold comes from quests, vendor loot"
+              .. " and crates; what you gather is for your own crafts." })
+          end
+        end
         local inRange = (t.min or 1) <= level and level <= (t.max or 60)
         local hidden = ns.char.done[t.id]
         list:Add({
           icon = ns.KIND_ICONS[t.kind], status = hidden and UI.STATUS.done or nil,
-          title = (t.title or "") .. (inRange and ("  " .. ns.C("good") .. "(now)|r") or ""),
-          sub = ns.BandText(t) .. "  " .. (t.text or ""),
+          title = (ns.SelfFound.TipTitle(t) or "") .. (inRange and ("  " .. ns.C("good") .. "(now)|r") or ""),
+          sub = ns.BandText(t) .. "  " .. (ns.SelfFound.TipText(t) or ""),
           dim = hidden or (not inRange), highlight = inRange and not hidden,
           onClick = function() ns.char.done[t.id] = not ns.char.done[t.id] or nil; ns.Fire("Refresh") end,
         })

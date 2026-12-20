@@ -2033,10 +2033,31 @@ do
   end
   SlashCmdList.COFFEYGUIDE("gear")
   ns.profs = realProfs
+
+  -- Gold & Extras tips: Self-Found versions of the ones that assume the AH, trading or mail.
+  local function tip(id) for _, t in ipairs(ns.tips) do if t.id == id then return t end end end
+  local ah = tip("g_ah_rules")
+  assert(ah and SF.TipTitle(ah) == "Vendors only" and not SF.TipText(ah):find("deposit"), "the AH tip becomes a vendor tip")
+  local crates = tip("g_crates_h") or tip("g_crates_a")
+  assert(crates and not SF.TipText(crates):find("sell empty crates") and SF.TipText(crates):find("Merchant's Favor"), "crates: the selling part goes")
+  local checked = 0
+  for _, t in ipairs(ns.tips) do
+    for _, cut in ipairs(t.sfCut or {}) do assert((t.text or ""):find(cut, 1, true), t.id .. ": sfCut phrase not in its text: " .. cut) end
+    if t.kind == "gold" and SF.TipShown(t) then
+      local txt = (SF.TipTitle(t) or "") .. " " .. (SF.TipText(t) or "")
+      for _, bad in ipairs({ "%f[%a]AH%f[%A]", "[Aa]uction", "to players", "[Ll]isting" }) do
+        assert(not txt:find(bad) or txt:find("[Nn]o Auction House"), t.id .. ": Self-Found tip still assumes the AH: " .. txt)
+      end
+      checked = checked + 1
+    end
+  end
+  SlashCmdList.COFFEYGUIDE("gold")
+  SlashCmdList.COFFEYGUIDE("selffound off")
+  assert(SF.TipTitle(ah) == ah.title and SF.TipText(ah) == ah.text, "off: the usual tip")
   SlashCmdList.COFFEYGUIDE("selffound auto")
   C_UnitAuras, C_GameRules = nil, nil; SF.Recheck()
   ns.char.selfFound = forced
-  print(("selffound: detection and gear notes; %d crafted picks for this class, %d with a Self-Found pick"):format(crafted, picks))
+  print(("selffound: detection, gear notes and tips; %d crafted picks for this class, %d with a Self-Found pick; %d gold tips checked"):format(crafted, picks, checked))
 end
 
 -- /cguide perf: times what runs and reports it.

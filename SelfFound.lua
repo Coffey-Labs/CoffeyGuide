@@ -142,6 +142,28 @@ function SF.Slash(arg)
 end
 
 ---------------------------------------------------------------------------
+-- Tips (Gold & Extras tab): a tip that assumes the Auction House, trading or mail can carry a
+-- Self-Found version: sfTitle and sfText replace its title and text, sfCut drops phrases from it,
+-- and sf = "hide" leaves it out.
+---------------------------------------------------------------------------
+function SF.TipShown(t) return not (t.sf == "hide" and SF.Active()) end
+
+function SF.TipTitle(t)
+  return (SF.Active() and t.sfTitle) or t.title
+end
+
+function SF.TipText(t)
+  if not SF.Active() then return t.text end
+  if t.sfText then return t.sfText end
+  local text = t.text or ""
+  for _, cut in ipairs(t.sfCut or {}) do
+    local a, b = text:find(cut, 1, true)
+    if a then text = text:sub(1, a - 1) .. text:sub(b + 1) end
+  end
+  return text
+end
+
+---------------------------------------------------------------------------
 -- Gear: what a Self-Found character can get. Sources in the gear data read "Crafted: Tailoring 310
 -- (BoP, crafter only)", "Drop: ...", "Quest: ...", "Vendor: ...", "Rep: ...". Only crafted items
 -- depend on you: Self-Found can use what it crafts itself, so it needs that profession.
