@@ -132,6 +132,23 @@ function H.Diagnose()
   if type(ga) == "table" then
     d.bnRealm, d.bnRealmID, d.bnRichPresence = ga.realmDisplayName, ga.realmID, ga.richPresence
   end
+  -- Game rules (C_GameRules.IsGameRuleActive by Enum.GameRule) and the current game mode's record:
+  -- where Self-Found may show up when it isn't a buff.
+  d.gameRules = {}
+  if Enum and type(Enum.GameRule) == "table" and C_GameRules and C_GameRules.IsGameRuleActive then
+    for name, id in pairs(Enum.GameRule) do
+      local ok, v = pcall(C_GameRules.IsGameRuleActive, id)
+      d.gameRules[tostring(name)] = ok and tostring(v) or "error"
+    end
+  end
+  d.gameModeRecordID = C_GameRules and try(C_GameRules.GetCurrentGameModeRecordID)
+  local info = C_GameRules and try(C_GameRules.GetCurrentGameModeDisplayInfo)
+  if type(info) == "table" then
+    local parts = {}
+    for k, v in pairs(info) do parts[#parts + 1] = tostring(k) .. "=" .. tostring(v) end
+    table.sort(parts)
+    d.gameModeInfo = table.concat(parts, "; ")
+  end
   if ns.SelfFound then ns.SelfFound.Diagnose(d) end
   if ns.char then ns.char.hcDiag = d end
   return d
@@ -167,6 +184,11 @@ function H.Slash(arg)
     table.sort(api)
     if #api > 0 then ns.Print("C_GameRules Self-Found: " .. table.concat(api, ", ")) end
     ns.Print("Buffs: " .. (#(d.buffs or {}) > 0 and table.concat(d.buffs, ", ") or "none"))
+    local on = {}
+    for k, v in pairs(d.gameRules or {}) do if v == "true" then on[#on + 1] = k end end
+    table.sort(on)
+    ns.Print("Game rules on: " .. (#on > 0 and table.concat(on, ", ") or "none"))
+    if d.gameModeInfo then ns.Print("Game mode " .. tostring(d.gameModeRecordID) .. ": " .. d.gameModeInfo) end
     ns.Print("Saved in CoffeyGuideCharDB.hcDiag.")
   end
 end

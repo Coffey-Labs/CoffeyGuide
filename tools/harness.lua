@@ -1949,6 +1949,17 @@ do
   C_GameRules = { IsSelfFoundAllowed = function() return true end }
   C_UnitAuras.GetPlayerAuraBySpellID = nil
   assert(SF.Detect() == nil, "what the realm allows isn't what the character is")
+  Enum = Enum or {}; local realRules = Enum.GameRule
+  Enum.GameRule = { PlayerNameplateAlternateHealthColor = 1, SelfFoundMode = 7 }
+  local ruleOn = { [7] = true }
+  C_GameRules.IsGameRuleActive = function(id) return ruleOn[id] or false end
+  assert(SF.Detect() == true and select(2, SF.Detected()) == "game rule SelfFoundMode", "a Self-Found game rule")
+  ruleOn[7] = false
+  assert(SF.Detect() == false, "the rule says no")
+  SlashCmdList.COFFEYGUIDE("hardcore diag")
+  assert(ns.char.hcDiag.gameRules.SelfFoundMode == "false" and ns.char.hcDiag.gameRules.PlayerNameplateAlternateHealthColor == "false", "game rules saved")
+  Enum.GameRule = realRules
+  C_GameRules = { IsSelfFoundAllowed = function() return true end }
   -- Dropped mid-run: the buff goes and the guide follows.
   buffs[2] = { name = "Self-Found Adventurer", spellId = 431567 }; SF.Recheck()
   local changes = 0

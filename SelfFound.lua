@@ -57,6 +57,14 @@ function SF.Detect()
     local v = C_GameRules and Try(C_GameRules[n])
     if v ~= nil then detected, detectedBy = v and true or false, "C_GameRules." .. n; return detected, detectedBy end
   end
+  if Enum and type(Enum.GameRule) == "table" and C_GameRules and C_GameRules.IsGameRuleActive then
+    for name, id in pairs(Enum.GameRule) do
+      if type(name) == "string" and name:find("SelfFound") then
+        local v = Try(C_GameRules.IsGameRuleActive, id)
+        if v ~= nil then detected, detectedBy = v and true or false, "game rule " .. name; return detected, detectedBy end
+      end
+    end
+  end
   local has, by = HasBuff()
   if has then detected, detectedBy = true, by end
   return detected, detectedBy
