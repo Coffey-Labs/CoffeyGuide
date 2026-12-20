@@ -814,10 +814,37 @@ function ns.BuildSettings(parent)
   }, ns.SelfFound.Choice, function(v) ns.SelfFound.SetChoice(v); changed() end)
   sfMode:SetPoint("TOPLEFT", 58, -y)
   y = y + 32
-  local hcNote = UI.Text(c, "GameFontDisableSmall")
-  hcNote:SetWidth(360); hcNote:SetPoint("TOPLEFT", 58, -y)
+  -- What's on right now and why: "Automatic" alone doesn't say.
+  local hcHolder = CreateFrame("Frame", nil, c)
+  hcHolder:SetSize(500, 30); hcHolder:SetPoint("TOPLEFT", 58, -y)
+  local hcNow = UI.Text(hcHolder, "GameFontHighlightSmall")
+  hcNow:SetWidth(500); hcNow:SetJustifyH("LEFT"); hcNow:SetPoint("TOPLEFT", 0, 0)
+  local hcNote = UI.Text(hcHolder, "GameFontDisableSmall")
+  hcNote:SetWidth(500); hcNote:SetJustifyH("LEFT"); hcNote:SetPoint("TOPLEFT", hcNow, "BOTTOMLEFT", 0, -2)
   hcNote:SetText("For this character. /cguide hardcore diag shows what the game reports.")
-  y = y + 30
+  local function Why(by)
+    by = by or ""
+    if by:find("IsHardcoreActive") or by:find("C_GameRules") then return "the game says so" end
+    if by:find("HardcoreRuleset") then return "Hardcore ruleset" end
+    if by:find("Soul of Iron") then return "Soul of Iron buff" end
+    if by:find("buff") then return "Self-Found buff" end
+    return by ~= "" and by or "the game"
+  end
+  local function State(on, choice, got, by)
+    local s = on and (ns.C("good") .. "on|r") or "|cff808080off|r"
+    if choice ~= "auto" then return s .. " |cff808080(your choice)|r" end
+    if got == nil then return s .. " |cff808080(the game doesn't say)|r" end
+    return s .. " |cff808080(" .. Why(by) .. ")|r"
+  end
+  local function UpdateHC()
+    local H, SF = ns.Hardcore, ns.SelfFound
+    hcNow:SetText("Now: Hardcore " .. State(H.Active(), H.Choice(), H.Detected())
+      .. "   Self-Found " .. State(SF.Active(), SF.Choice(), SF.Detected()))
+  end
+  hcHolder:SetScript("OnShow", UpdateHC)
+  ns.On("HardcoreChanged", UpdateHC); ns.On("SelfFoundChanged", UpdateHC); ns.On("SettingsChanged", UpdateHC)
+  UpdateHC()
+  y = y + 36
 
   for _, sec in ipairs(SECTIONS) do
     local h = UI.Section(c, sec[1]); h:SetPoint("TOPLEFT", 0, -y); y = y + 22
