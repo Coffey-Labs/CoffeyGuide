@@ -22,6 +22,8 @@ local DEFAULTS = {
   hideQuestWatch = true,
   -- 3.7.1: one switch for all talent advice; the quest list steps aside for Questie.
   talentAdvice = true, questListQuestie = false,
+  -- 3.8.0: spells you didn't have go on an empty action bar button.
+  newSpells = true,
 }
 
 ns.player = {}

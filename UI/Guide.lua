@@ -664,6 +664,8 @@ local SECTIONS = {
     { "talentGlow", "Highlight the next talent in the talent window", "Needs Talent advice on." },
     { "rankUp", "Put new spell ranks on your action bars",
       "When you learn a new rank, buttons that had your best rank move up to it (after combat). Buttons you keep on a lower rank on purpose, macros and items stay as they are." },
+    { "newSpells", "Put new spells on your action bars",
+      "When you learn a spell you didn't have, it goes on the first empty button of the bar you see, then any extra bars you have shown (after combat). Spells already on a bar, passives, stances and forms, professions and racials are left out." },
     { "gearAdvisor", "Upgrade % in item tooltips and a popup for bag upgrades" },
     { "rewardHints", "Recommend the best quest reward (upgrade, else highest sell value)" },
   } },
