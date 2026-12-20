@@ -966,8 +966,30 @@ end
 -- The heads-up below THEN: a quest log about to overflow, an unspent or missing talent, a class
 -- quest or mount left open, a dungeon to get quests for, then an attunement step that fits here.
 -- Only the first that applies.
+local function HardcoreHeadsUp(step)
+  local plan, i = ns.NowRow(step)
+  local s = plan and i and plan[i]
+  local why = s and ns.Hardcore.RowWarning(s)
+  local id = s and s.quest and s.quest[2]
+  if not why or (id and ns.char.hcHide and ns.char.hcHide[id]) then return nil end
+  local title = s.quest and s.quest[1] or "This step"
+  return { icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01",
+    text = ns.C("bad") .. "Hardcore:|r " .. Gold(title) .. "  |cffaaaaaa" .. why .. "|r",
+    button = id and "Skip" or nil,
+    onClick = function() ns.Fire("OpenGuide", "route") end,
+    onButton = id and function() ns.SkipQuest(step, id) end or nil,
+    onRightClick = id and function()
+      ns.char.hcHide = ns.char.hcHide or {}; ns.char.hcHide[id] = true; ns.Fire("Refresh")
+    end or nil,
+    tipTitle = "Careful: " .. title,
+    tipLines = { "This could get a Hardcore character killed: " .. why .. ".",
+      "Skip leaves the quest out of the route. Right-click to stop warning you about it." } }
+end
+
 local function HeadsUp(step)
   local p = ns.player
+  local hc = ns.IsHardcore() and HardcoreHeadsUp(step)
+  if hc then return hc end
   local n, max, over = ns.LogPressure(step)
   if over then
     return { icon = "Interface\\Icons\\INV_Misc_Book_08",

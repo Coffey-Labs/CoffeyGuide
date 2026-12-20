@@ -768,6 +768,25 @@ function ns.BuildSettings(parent)
   themeNote:SetText("For this character. Automatic follows your talents; pick one to keep it. The ornate style uses it.")
   y = y + 26
 
+  -- Hardcore: per character (the ruleset is), the level margin for every character.
+  local hcs = UI.Section(c, "Hardcore"); hcs:SetPoint("TOPLEFT", 0, -y); y = y + 26
+  Label("Mode", 0, y)
+  local hcMode = UI.Segmented(c, {
+    { label = "Automatic", value = "auto", tip = "On when the game says this character is Hardcore." },
+    { label = "On", value = "on", tip = "Leave out quests that are too risky, and warn about the rest." },
+    { label = "Off", value = "off", tip = "The normal route." },
+  }, ns.Hardcore.Choice, function(v) ns.Hardcore.SetChoice(v); changed() end)
+  hcMode:SetPoint("TOPLEFT", 58, -y)
+  local margin = UI.Slider(c, "Warn above your level by", 170, 0, 4, 1, ns.Hardcore.Margin,
+    function(v) ns.db.hcMargin = math.floor(v + 0.5); ns.Invalidate(); changed() end,
+    function(v) local n = math.floor(v + 0.5); return n == 0 and "any" or (n == 1 and "1 level" or (n .. " levels")) end)
+  margin:SetPoint("TOPLEFT", 384, -(y - 8))
+  y = y + 32
+  local hcNote = UI.Text(c, "GameFontDisableSmall")
+  hcNote:SetWidth(360); hcNote:SetPoint("TOPLEFT", 58, -y)
+  hcNote:SetText("For this character. /cguide hardcore shows what the game reports.")
+  y = y + 30
+
   for _, sec in ipairs(SECTIONS) do
     local h = UI.Section(c, sec[1]); h:SetPoint("TOPLEFT", 0, -y); y = y + 22
     for i, o in ipairs(sec[2]) do

@@ -29,6 +29,8 @@ local DEFAULTS = {
   newSpells = true, spellToast = true, trainerHelper = true, questPlates = true, townServices = true,
   turninXP = true, bagArrows = true, learnTalent = true,
   fastLoot = false, autoGossip = false, softInteract = false,
+  -- Hardcore: warn about quests more than this many levels above you (Hardcore characters only).
+  hcMargin = 1,
 }
 
 ns.player = {}
@@ -1080,6 +1082,8 @@ SlashCmdList.COFFEYGUIDE = function(msg)
   elseif ns.Services and ns.Services.KINDS[msg == "repairs" and "repair" or msg == "innkeeper" and "inn" or msg] then
     ns.Services.Point(msg == "repairs" and "repair" or msg == "innkeeper" and "inn" or msg)
   elseif msg == "talentdebug" then ns.TalentDebug()
+  elseif msg == "hardcore" or msg == "hc" or msg:match("^hardcore ") or msg:match("^hc ") then
+    ns.Hardcore.Slash(msg:match("^%S+%s+(.*)$"))
   elseif msg == "welcome" then ns.Fire("ShowWelcome", true)
   elseif msg == "compact" then ns.Fire("ToggleCompact")
   elseif msg == "lock" or msg == "unlock" then ns.ToggleLock(msg == "lock")
@@ -1099,6 +1103,7 @@ SlashCmdList.COFFEYGUIDE = function(msg)
     Print("/cguide - show/hide tracker   /cguide guide | talents | spec | gear | prof | quests | gold | dungeons | settings")
     Print("/cguide next | prev | check | compact | list | lock | unlock   /cguide wp - arrow to this objective   /cguide way x y [note]   /cguide pace   /cguide sync   /cguide welcome")
     Print("/cguide vendor | repair | inn | trainer | flight - arrow to the nearest one (needs QuestieDB)")
+    Print("/cguide hardcore [on | off | auto | diag] - Hardcore mode for this character")
     Print("/cguide reset   /cguide resetpos   /cguide talentdebug   /cguide support")
   end
 end

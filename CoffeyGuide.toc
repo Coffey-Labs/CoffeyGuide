@@ -46,6 +46,7 @@ Data\attunements.lua
 Data\questinfo.lua
 
 Core.lua
+Hardcore.lua
 Plans.lua
 Attunements.lua
 Detect.lua

@@ -45,6 +45,10 @@ uses that name and the `/fg` command.
 - **Turn-in XP on the XP bar**: a gold band for the XP your ready quests will give.
 - **Upgrade arrows on bag items**, in the game's bags and in Bagnon.
 - **Learn button** on the tracker for the next talent in the plan.
+- **Hardcore mode** for WoW Forever Hardcore characters (on by itself when the game reports
+  Hardcore, or set it in Settings or with `/cguide hardcore on`): quests too risky to do alone
+  are left out of the route, and the tracker warns before escorts, elites and quests more than
+  a level above you. `/cguide hardcore diag` shows what the game reports.
 - **Optional automation** (off by default): fast loot, skipping the talk with flight masters,
   vendors and trainers, and the modern client's interact key.
 - **Spawn dots** (with the QuestieDB addon enabled; Questie itself can stay off): a dot for
@@ -169,6 +173,17 @@ client.
 It also runs a progress-detection scenario: quests from a later zone in the log, the
 jump and its undo, and a quest that should count as passed by. In zsh, quote-split the
 arguments (`${=args}`) if you loop over several characters.
+
+Hardcore tags live on plan rows: `hc = "skip"` leaves a row out for Hardcore characters,
+`hc = "warn", hcWhy = "..."` warns about it, and `hcOnly = true` adds a row only for them. Rows are
+hidden, never moved, so saved progress stays put. To find candidates, run the audit against a
+local QuestieDB (needs python `cbor2`):
+
+    lua5.1 tools/hardcore/dump_plans.lua . > plans.tsv
+    python3 -I tools/hardcore/audit.py plans.tsv <QuestieDB addon dir> <out dir>
+
+It writes a Markdown and CSV report of escorts, elite targets, rares and over-level quests. The
+report is built from QuestieDB data, so keep it out of the repo.
 
 Tracker theme art lives in `tools/themes/art.html` (the vector drawings and colors for every
 look). `sh tools/themes/build.sh` turns it into `Art/Themes/*.tga` and `UI/ThemeData.lua`

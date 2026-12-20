@@ -68,15 +68,19 @@ local function PlayerMatches(s)
   if s.races and not ns.Contains(s.races, ns.player.race) then return false end
   if s.classes and not ns.Contains(s.classes, ns.player.class) then return false end
   if s.notClasses and ns.Contains(s.notClasses, ns.player.class) then return false end
+  -- Hardcore: rows the data marks too risky are left out; Hardcore-only rows are put in.
+  local hc = ns.IsHardcore and ns.IsHardcore()
+  if s.hc == "skip" and hc then return false end
+  if s.hcOnly and not hc then return false end
   return true
 end
 
--- Sub-steps of a route step for this player's race and class (cached; neither changes).
+-- Sub-steps of a route step for this player's race and class, and Hardcore or not (cached).
 local planCache, planCacheWho = {}, nil
 function ns.PlanFor(step)
   local plan = step and ns.PLANS[step.id]
   if not plan then return nil end
-  local who = tostring(ns.player.race) .. ":" .. tostring(ns.player.class)
+  local who = tostring(ns.player.race) .. ":" .. tostring(ns.player.class) .. ":" .. tostring(ns.IsHardcore and ns.IsHardcore())
   if planCacheWho ~= who then planCache, planCacheWho = {}, who end
   local out = planCache[step.id]
   if out then return out end

@@ -25,6 +25,11 @@ function ns.AddQuestPlan(p, steps)
       if type(w[1]) ~= "number" or type(w[2]) ~= "number" or type(w[3]) ~= "number" then err(p, i, "wp needs {map,x,y,label}")
       elseif w[2] < 0 or w[2] > 100 or w[3] < 0 or w[3] > 100 then err(p, i, "wp coords out of 0-100") end
     end
+    if s.hc ~= nil and s.hc ~= "skip" and s.hc ~= "warn" then err(p, i, "hc must be \"skip\" or \"warn\"") end
+    if s.hcWhy ~= nil and (s.hc ~= "warn" or type(s.hcWhy) ~= "string" or #s.hcWhy > 80) then
+      err(p, i, "hcWhy needs hc = \"warn\" and at most 80 chars")
+    end
+    if s.hcOnly ~= nil and (s.hcOnly ~= true or s.hc ~= nil) then err(p, i, "hcOnly must be true and can't go with hc") end
     if s.races then for _, r in ipairs(s.races) do if not RACES[r] then err(p, i, "bad race " .. tostring(r)) end end end
   end
 end

@@ -1808,6 +1808,95 @@ do
   print("talents: Learn button for the next planned talent")
 end
 
+-- Hardcore: detection with a manual override, rows left out or warned about, the level margin.
+do
+  local H = ns.Hardcore
+  assert(ns.char.hardcore == nil and H.Choice() == "auto", "automatic by default")
+  assert(H.Detect() == nil and not ns.IsHardcore(), "no game API: can't tell, so off")
+  C_GameRules = { IsHardcoreActive = function() return true end }
+  assert(H.Detect() == true and select(2, H.Detected()) == "C_GameRules.IsHardcoreActive", "Classic's API")
+  assert(ns.IsHardcore(), "automatic follows the game")
+  SlashCmdList.COFFEYGUIDE("hardcore off")
+  assert(ns.char.hardcore == false and not ns.IsHardcore(), "off overrides the game")
+  SlashCmdList.COFFEYGUIDE("hardcore auto")
+  assert(ns.char.hardcore == nil and ns.IsHardcore(), "back to automatic")
+  C_GameRules = { GetActiveGameMode = function() return 3 end }
+  Enum = Enum or {}; local realGM = Enum.GameMode; Enum.GameMode = { Standard = 0, Hardcore = 3 }
+  assert(H.Detect() == true and select(2, H.Detected()) == "C_GameRules.GetActiveGameMode", "the game-mode API")
+  C_GameRules = { IsHardcoreActive = function() error("not on this client") end }; Enum.GameMode = realGM
+  assert(H.Detect() == nil, "an API that errors counts as can't tell")
+  SlashCmdList.COFFEYGUIDE("hardcore diag")
+  assert(ns.char.hcDiag and ns.char.hcDiag.C_GameRules == "IsHardcoreActive", "diagnostics saved")
+  C_GameRules = nil; H.Detect()
+
+  -- A plan with an objective row and a later row to mark.
+  local st, plan
+  for _, s in ipairs(ns.route) do
+    local p = ns.PlanFor(s)
+    if p and #p > 6 then st, plan = s, p; break end
+  end
+  local skipRow, onlyRow = plan[3], plan[5]
+  local n, skipI, onlyI = #plan, skipRow._i, onlyRow._i
+  skipRow.hc, onlyRow.hcOnly = "skip", true
+  -- (The plan cache is keyed by Hardcore on/off; real data never changes, so flip it to rebuild.)
+  local function has(p, r) for _, x in ipairs(p) do if x == r then return true end end end
+  SlashCmdList.COFFEYGUIDE("hardcore on")
+  local on = ns.PlanFor(st)
+  assert(not has(on, skipRow) and has(on, onlyRow) and #on == n - 1, "on: skip rows go, Hardcore-only rows come")
+  SlashCmdList.COFFEYGUIDE("hardcore off")
+  local off = ns.PlanFor(st)
+  assert(has(off, skipRow) and not has(off, onlyRow) and #off == n - 1, "off: skip rows stay, Hardcore-only rows go")
+  assert(skipRow._i == skipI and onlyRow._i == onlyI, "raw row numbers (saved ticks) don't move")
+  assert(ns.PlanLayoutSig(ns.PLANS[st.id]) == ns.PlanLayoutSig(ns.PLANS[st.id]), "fingerprint unchanged by the flags")
+  skipRow.hc, onlyRow.hcOnly = nil, nil
+  SlashCmdList.COFFEYGUIDE("hardcore off"); ns.PlanFor(st)
+
+  -- Warnings: the data's own, and a quest too far above your level (objective rows only).
+  local realQXP, lvl = ns.QUEST_XP, ns.player.level
+  ns.QUEST_XP = { [9301] = { lvl + 2, 100 }, [9302] = { lvl + 1, 100 } }
+  local kill = { act = "kill", quest = { "High One", 9301 } }
+  local near = { act = "kill", quest = { "Near One", 9302 } }
+  local acc = { act = "accept", quest = { "High One", 9301 } }
+  local flagged = { act = "go", text = "Run past the camp", hc = "warn", hcWhy = "elite patrol on the road" }
+  assert(H.RowWarning(kill) == nil, "no warnings when Hardcore is off")
+  SlashCmdList.COFFEYGUIDE("hardcore on")
+  assert(H.RowWarning(kill) and H.RowWarning(kill):find("level " .. (lvl + 2)), "2 above with margin 1: warned")
+  assert(H.RowWarning(near) == nil, "1 above with margin 1: fine")
+  assert(H.RowWarning(acc) == nil, "accepting early is fine")
+  assert(H.RowWarning(flagged) == "elite patrol on the road", "the data's own reason")
+  ns.db.hcMargin = 0
+  assert(H.RowWarning(near), "margin 0: anything above you")
+  ns.db.hcMargin = 1
+  ns.QUEST_XP = realQXP
+
+  -- The tracker's heads-up for the NOW row.
+  -- (Viewed, not current: the heads-up follows the step you look at.)
+  for i, s in ipairs(ns.route) do if s == st then ns.SetView(i) end end
+  ns.Invalidate()
+  local cplan, ci = ns.NowRow(st)
+  local row = cplan and ci and cplan[ci]
+  if row and trk and trk.heads then
+    local had = row.hc
+    row.hc, row.hcWhy = "warn", "elite mobs around the objective"
+    ns.Invalidate(); ns.Fire("Refresh")
+    local txt = trk.heads.text._text or ""
+    if trk.heads._shown and txt:find("Hardcore:") then
+      assert(txt:find("elite mobs", 1, true), "the reason is shown: " .. txt)
+      if row.quest and row.quest[2] then
+        trk.heads.onRightClick(); ns.Fire("Refresh")
+        assert(not (trk.heads._shown and (trk.heads.text._text or ""):find("Hardcore:")), "right-click hides it")
+        ns.char.hcHide = nil
+      end
+      print("hardcore: heads-up for " .. tostring(row.quest and row.quest[1] or row.text))
+    else
+      print("hardcore: something else holds the heads-up slot; heads-up not checked")
+    end
+    row.hc, row.hcWhy = had, nil
+  end
+  SlashCmdList.COFFEYGUIDE("hardcore auto"); ns.SetView(nil); ns.Fire("Refresh")
+  print("hardcore: detection, filtering and warnings")
+end
+
 -- /cguide perf: times what runs and reports it.
 SlashCmdList.COFFEYGUIDE("perf 30")
 assert(ns.perfState.on, "measuring")
