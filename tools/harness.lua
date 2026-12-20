@@ -1827,6 +1827,19 @@ do
   assert(H.Detect() == nil, "an API that errors counts as can't tell")
   SlashCmdList.COFFEYGUIDE("hardcore diag")
   assert(ns.char.hcDiag and ns.char.hcDiag.C_GameRules == "IsHardcoreActive", "diagnostics saved")
+  local realGUID = UnitGUID
+  GetRealmName, GetNormalizedRealmName, GetRealmID = function() return "Forever Hardcore" end,
+    function() return "ForeverHardcore" end, function() return 5001 end
+  UnitGUID = function(u) return u == "player" and "Player-5001-0A1B2C3D" or realGUID and realGUID(u) end
+  C_BattleNet = { GetAccountInfoByGUID = function() return { gameAccountInfo = { realmDisplayName = "Forever Hardcore", realmID = 5001 } } end }
+  SlashCmdList.COFFEYGUIDE("hardcore diag")
+  local d = ns.char.hcDiag
+  assert(d.realm == "Forever Hardcore" and d.realmNormalized == "ForeverHardcore" and d.realmID == 5001
+    and d.guidServer == "5001" and d.bnRealm == "Forever Hardcore" and d.bnRealmID == 5001, "realm details saved")
+  GetRealmID = function() error("not here") end; C_BattleNet = nil
+  SlashCmdList.COFFEYGUIDE("hardcore diag")
+  assert(ns.char.hcDiag.realmID == nil and ns.char.hcDiag.realm == "Forever Hardcore", "a missing or failing API is just left out")
+  GetRealmName, GetNormalizedRealmName, GetRealmID, UnitGUID = nil, nil, nil, realGUID
   C_GameRules = nil; H.Detect()
 
   -- A plan with an objective row and a later row to mark.

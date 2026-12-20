@@ -118,6 +118,20 @@ function H.Diagnose()
     local ok, v = pcall(C_GameRules.GetActiveGameMode)
     d.activeGameMode = ok and tostring(v) or "error"
   end
+  -- The realm, in case Hardcore turns out to be its own realm and that's the better check.
+  local function try(f, ...) if type(f) ~= "function" then return nil end local ok, v = pcall(f, ...); return ok and v or nil end
+  d.realm = try(GetRealmName)
+  d.realmNormalized = try(GetNormalizedRealmName)
+  d.realmID = try(GetRealmID)
+  local guid = try(UnitGUID, "player")
+  d.guidServer = guid and guid:match("^Player%-(%d+)%-") or nil
+  d.region = try(GetCurrentRegionName)
+  d.project = WOW_PROJECT_ID
+  local bn = C_BattleNet and guid and try(C_BattleNet.GetAccountInfoByGUID, guid)
+  local ga = type(bn) == "table" and bn.gameAccountInfo
+  if type(ga) == "table" then
+    d.bnRealm, d.bnRealmID, d.bnRichPresence = ga.realmDisplayName, ga.realmID, ga.richPresence
+  end
   if ns.char then ns.char.hcDiag = d end
   return d
 end
@@ -141,6 +155,11 @@ function H.Slash(arg)
     ns.Print("C_Seasons: " .. (d.C_Seasons ~= "" and d.C_Seasons or "none"))
     if d.GameMode ~= "" then ns.Print("Enum.GameMode: " .. d.GameMode) end
     if d.SeasonID ~= "" then ns.Print("Enum.SeasonID: " .. d.SeasonID) end
+    ns.Print(("Realm: %s (%s), realm ID %s, server %s, region %s, project %s"):format(tostring(d.realm),
+      tostring(d.realmNormalized), tostring(d.realmID), tostring(d.guidServer), tostring(d.region), tostring(d.project)))
+    if d.bnRealm or d.bnRichPresence then
+      ns.Print(("Battle.net: %s (ID %s) %s"):format(tostring(d.bnRealm), tostring(d.bnRealmID), tostring(d.bnRichPresence or "")))
+    end
     ns.Print("Saved in CoffeyGuideCharDB.hcDiag.")
   end
 end
