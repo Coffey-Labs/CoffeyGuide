@@ -287,6 +287,8 @@ if os.getenv("HISTORY") then
 end
 collectgarbage("collect"); local memLoaded = collectgarbage("count")
 fire("ADDON_LOADED", "CoffeyGuide")
+-- HARDCORE=1: run every flow as a Hardcore character (the data's skip rows are left out).
+if os.getenv("HARDCORE") then CoffeyGuideCharDB.hardcore = true end
 fire("PLAYER_LOGIN")
 fire("ADDON_LOADED", "Blizzard_TalentUI")
 if os.getenv("MEM") then
@@ -1811,6 +1813,7 @@ end
 -- Hardcore: detection with a manual override, rows left out or warned about, the level margin.
 do
   local H = ns.Hardcore
+  local forced = ns.char.hardcore; ns.char.hardcore = nil
   assert(ns.char.hardcore == nil and H.Choice() == "auto", "automatic by default")
   assert(H.Detect() == nil and not ns.IsHardcore(), "no game API: can't tell, so off")
   C_GameRules = { IsHardcoreActive = function() return true end }
@@ -1906,8 +1909,23 @@ do
     end
     row.hc, row.hcWhy = had, nil
   end
+  -- The real data: Hardcore leaves out exactly the skip rows, and only for Hardcore characters.
+  local tagged = 0
+  for _, s in ipairs(ns.route) do
+    local raw = ns.PLANS[s.id]
+    if raw then
+      SlashCmdList.COFFEYGUIDE("hardcore on"); local on = #ns.PlanFor(s)
+      SlashCmdList.COFFEYGUIDE("hardcore off"); local off = ns.PlanFor(s)
+      local skips = 0
+      for _, r in ipairs(off) do if r.hc == "skip" then skips = skips + 1 end end
+      tagged = tagged + skips
+      assert(on == #off - skips, s.id .. ": Hardcore drops just the skip rows")
+      for _, r in ipairs(off) do assert(not r.hcOnly, s.id .. ": no Hardcore-only rows outside Hardcore") end
+    end
+  end
   SlashCmdList.COFFEYGUIDE("hardcore auto"); ns.SetView(nil); ns.Fire("Refresh")
-  print("hardcore: detection, filtering and warnings")
+  ns.char.hardcore = forced; ns.Invalidate()
+  print("hardcore: detection, filtering and warnings; " .. tagged .. " skip rows on this route")
 end
 
 -- /cguide perf: times what runs and reports it.
