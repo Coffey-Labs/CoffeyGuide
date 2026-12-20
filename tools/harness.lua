@@ -1828,6 +1828,17 @@ do
   assert(H.Detect() == true and select(2, H.Detected()) == "C_GameRules.GetActiveGameMode", "the game-mode API")
   C_GameRules = { IsHardcoreActive = function() error("not on this client") end }; Enum.GameMode = realGM
   assert(H.Detect() == nil, "an API that errors counts as can't tell")
+  local realRulesH = Enum.GameRule
+  Enum.GameRule = { HardcoreRuleset = 9 }
+  C_GameRules = { IsGameRuleActive = function(id) return id == 9 end }
+  assert(H.Detect() == true and select(2, H.Detected()) == "game rule HardcoreRuleset", "the HardcoreRuleset rule")
+  Enum.GameRule = realRulesH; C_GameRules = nil
+  C_UnitAuras = { GetPlayerAuraBySpellID = function(id) return id == 364001 and {} or nil end }
+  assert(H.Detect() == true and select(2, H.Detected()) == "buff Soul of Iron", "the Soul of Iron buff")
+  C_UnitAuras = { GetPlayerAuraBySpellID = function() return nil end }
+  assert(H.Detect() == nil, "no buff: can't tell")
+  C_UnitAuras = nil
+  C_GameRules = { IsHardcoreActive = function() error("not on this client") end }
   SlashCmdList.COFFEYGUIDE("hardcore diag")
   assert(ns.char.hcDiag and ns.char.hcDiag.C_GameRules == "IsHardcoreActive", "diagnostics saved")
   local realGUID = UnitGUID
@@ -1950,8 +1961,11 @@ do
   C_UnitAuras.GetPlayerAuraBySpellID = nil
   assert(SF.Detect() == nil, "what the realm allows isn't what the character is")
   Enum = Enum or {}; local realRules = Enum.GameRule
-  Enum.GameRule = { PlayerNameplateAlternateHealthColor = 1, SelfFoundMode = 7 }
-  local ruleOn = { [7] = true }
+  Enum.GameRule = { PlayerNameplateAlternateHealthColor = 1, SelfFoundAllowed = 3 }
+  local ruleOn = { [3] = true }
+  C_GameRules.IsGameRuleActive = function(id) return ruleOn[id] or false end
+  assert(SF.Detect() == nil, "SelfFoundAllowed (on for everyone on a Hardcore server) doesn't count")
+  Enum.GameRule.SelfFoundMode = 7; ruleOn[7] = true
   C_GameRules.IsGameRuleActive = function(id) return ruleOn[id] or false end
   assert(SF.Detect() == true and select(2, SF.Detected()) == "game rule SelfFoundMode", "a Self-Found game rule")
   ruleOn[7] = false

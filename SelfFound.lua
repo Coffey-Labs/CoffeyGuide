@@ -5,9 +5,9 @@
 -- character creation and can be turned off (for good) at a city vendor, so it's watched live.
 --
 -- Detection: the game's own answer when the client has one, else the Self-Found buff, else the
--- player's choice. Neither the API nor the buff's spell ID is known for WoW Forever yet: Classic
--- Era's buff is "Self-Found Adventurer" (spell 431567, unverified for Forever), and the buff is
--- also matched by name (English clients only). /cguide hardcore diag saves the player's buffs and
+-- player's choice. On the 1.60.2 PTR (Dec 2026) the client has no Self-Found call for the character
+-- (only IsSelfFoundAllowed, and the SelfFoundAllowed game rule, which are on for everyone there);
+-- the buff is "Self-Found Adventurer", spell 431567, as in Classic Era. It's also matched by name. /cguide hardcore diag saves the player's buffs and
 -- any C_GameRules function named SelfFound in CoffeyGuideCharDB.hcDiag, for checking on the PTR.
 -- ns.char.selfFound: nil = automatic, true = on, false = off.
 local ADDON, ns = ...
@@ -59,7 +59,8 @@ function SF.Detect()
   end
   if Enum and type(Enum.GameRule) == "table" and C_GameRules and C_GameRules.IsGameRuleActive then
     for name, id in pairs(Enum.GameRule) do
-      if type(name) == "string" and name:find("SelfFound") then
+      -- (SelfFoundAllowed is on for every character on a Hardcore server: not this character's state.)
+      if type(name) == "string" and name:find("SelfFound") and not name:find("Allowed") then
         local v = Try(C_GameRules.IsGameRuleActive, id)
         if v ~= nil then detected, detectedBy = v and true or false, "game rule " .. name; return detected, detectedBy end
       end

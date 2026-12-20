@@ -7,10 +7,11 @@
 --    warning too (quest levels come from Data/questinfo.lua).
 -- Rows are only hidden, never moved, so saved ticks (by raw row number) stay where they were.
 --
--- Detection: the game's own answer when the client has one, else the player's choice. The API
--- WoW Forever uses isn't known yet (Classic Era has C_GameRules.IsHardcoreActive), so every
--- candidate is tried, and what the client has is saved in CoffeyGuideCharDB.hcDiag for checking
--- on the PTR. ns.char.hardcore: nil = automatic, true = on, false = off.
+-- Detection: the game's own answer when the client has one, else the player's choice. On the
+-- 1.60.2 PTR (Dec 2026) C_GameRules.IsHardcoreActive() is true on a Hardcore character, the
+-- HardcoreRuleset game rule is on and the Soul of Iron buff (364001) is there; those are tried in
+-- that order. What the client has is saved in CoffeyGuideCharDB.hcDiag (/cguide hardcore diag).
+-- ns.char.hardcore: nil = automatic, true = on, false = off.
 local ADDON, ns = ...
 
 ns.Hardcore = {}
@@ -20,6 +21,17 @@ local H = ns.Hardcore
 local CANDIDATES = {
   { "C_GameRules.IsHardcoreActive", function()
       return C_GameRules and C_GameRules.IsHardcoreActive and C_GameRules.IsHardcoreActive()
+    end },
+  -- Seen on the 1.60.2 PTR as well: the HardcoreRuleset game rule and the Soul of Iron buff.
+  { "game rule HardcoreRuleset", function()
+      local id = Enum and type(Enum.GameRule) == "table" and Enum.GameRule.HardcoreRuleset
+      if not (id and C_GameRules and C_GameRules.IsGameRuleActive) then return nil end
+      return C_GameRules.IsGameRuleActive(id)
+    end },
+  { "buff Soul of Iron", function()
+      if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return nil end
+      if C_UnitAuras.GetPlayerAuraBySpellID(364001) then return true end
+      return nil   -- no buff: can't tell (it may not be on yet at login)
     end },
   { "C_GameRules.GetActiveGameMode", function()
       local mode = Enum and Enum.GameMode and Enum.GameMode.Hardcore
