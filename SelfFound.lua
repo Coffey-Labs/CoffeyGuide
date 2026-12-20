@@ -183,6 +183,9 @@ local WHY = {
   Tailoring = "Tailoring makes cloth gear and things to disenchant, and nobody can enchant for you.",
 }
 local MARGIN = 2
+-- Classes whose pair stays with their armor whatever the gear list says. Rogues: the list's crafted
+-- picks are swords (Blacksmithing), but Leatherworking covers all their armor.
+local ARMOR_ONLY = { ROGUE = true }
 local SECONDARY = { ["First Aid"] = true, Cooking = true, Fishing = true }
 SF.PARTNER = PARTNER
 
@@ -201,8 +204,10 @@ function SF.ProfessionPlan()
   end
   local default = ARMOR_CRAFT[class] or "Tailoring"
   local craft, by = default, "armor"
-  for prof, n in pairs(counts) do
-    if PARTNER[prof] and n >= (counts[craft] or 0) + MARGIN then craft, by = prof, "gear" end
+  if not ARMOR_ONLY[class] then
+    for prof, n in pairs(counts) do
+      if PARTNER[prof] and n >= (counts[craft] or 0) + MARGIN then craft, by = prof, "gear" end
+    end
   end
   local sorted = {}
   for prof, n in pairs(counts) do sorted[#sorted + 1] = { prof, n } end

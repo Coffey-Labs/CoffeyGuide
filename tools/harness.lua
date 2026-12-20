@@ -2058,6 +2058,7 @@ do
   assert(plan.craft and plan.second == SF.PARTNER[plan.craft], "a craft and the skill that feeds it")
   local cls = ns.player.class
   if cls == "WARRIOR" then assert(plan.craft == "Blacksmithing" and plan.second == "Mining", "warriors smith") end
+  if cls == "ROGUE" then assert(plan.craft == "Leatherworking" and plan.second == "Skinning", "rogues work leather") end
   if cls == "PRIEST" or cls == "MAGE" or cls == "WARLOCK" then
     assert(plan.craft == "Tailoring" and plan.second == "Enchanting", "cloth wearers tailor and enchant")
   end
@@ -2067,7 +2068,11 @@ do
     { source = "Crafted: Tailoring 300" } } }
   local realSpec = ns.ActiveSpec; ns.ActiveSpec = function() return "Only" end
   plan = SF.ProfessionPlan()
-  assert(plan.craft == "Engineering" and plan.second == "Mining" and plan.by == "gear" and plan.picks == 3, "a clear lead in the gear list wins")
+  if cls == "ROGUE" then
+    assert(plan.craft == "Leatherworking" and plan.by == "armor", "rogues stay on Leatherworking whatever the gear list says")
+  else
+    assert(plan.craft == "Engineering" and plan.second == "Mining" and plan.by == "gear" and plan.picks == 3, "a clear lead in the gear list wins")
+  end
   ns.GEAR[cls].Only[2] = nil; ns.GEAR[cls].Only[3] = nil
   plan = SF.ProfessionPlan()
   assert(plan.by == "armor", "a lead of one isn't enough")
