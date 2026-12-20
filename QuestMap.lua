@@ -360,7 +360,8 @@ local function ClustersFor(e, map, pts)
   local byMap = clusterCache[e]
   if not byMap then byMap = {}; clusterCache[e] = byMap end
   if not byMap[map] then
-    local w, h = HBD and HBD:GetZoneSize(map)
+    local w, h
+    if HBD then w, h = HBD:GetZoneSize(map) end
     if not (w and h and w > 0 and h > 0) then w, h = 1000, 1000 end
     byMap[map] = Q.Clusters(Sample(pts, 300), w, h)
   end

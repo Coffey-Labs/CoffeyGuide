@@ -38,8 +38,121 @@ local function Repair()
   end
 end
 
+---------------------------------------------------------------------------
+-- Talk options: a flight master opens the map, a vendor or trainer its window, when that's the
+-- only thing the NPC offers and there are no quests. "Make this inn your home" only when the
+-- guide's current objective is to set your hearthstone (the game still asks to confirm).
+---------------------------------------------------------------------------
+local SERVICE = { taxi = true, vendor = true, trainer = true }
+local ICONS = { [132057] = "taxi", [132060] = "vendor", [132058] = "trainer", [132052] = "binder" }
+
+local function OptionKind(o)
+  if type(o.type) == "string" then return o.type:lower() end
+  if type(o.icon) == "number" then return ICONS[o.icon] end
+  if type(o.icon) == "string" then
+    local i = o.icon:lower()
+    for _, k in ipairs({ "taxi", "vendor", "trainer", "binder" }) do if i:find(k, 1, true) then return k end end
+  end
+end
+
+-- The guide's NOW row is "set your hearthstone here".
+local function WantsHearth()
+  local step = ns.route and ns.CurrentIndex and ns.route[ns.CurrentIndex()]
+  if not (step and ns.NowRow) then return false end
+  local plan, i = ns.NowRow(step)
+  local row = plan and i and plan[i]
+  if not (row and row.act == "hs" and not ((row.text or ""):lower():find("^hearth to"))) then return false end
+  -- At that inn, not another one on the way.
+  local dist = row.wp and ns.WaypointDirection and ns.WaypointDirection(row.wp)
+  return dist ~= nil and dist <= 60
+end
+
+local function Select(o, index)
+  if o.gossipOptionID and C_GossipInfo.SelectOption then C_GossipInfo.SelectOption(o.gossipOptionID)
+  elseif C_GossipInfo.SelectOptionByIndex then C_GossipInfo.SelectOptionByIndex(o.orderIndex or index) end
+end
+
+-- Returns what it picked ("taxi", "binder", ...) or nil.
+function ns.AutoGossip()
+  if not (C_GossipInfo and C_GossipInfo.GetOptions) then return nil end
+  local quests = (C_GossipInfo.GetNumAvailableQuests and C_GossipInfo.GetNumAvailableQuests() or 0)
+    + (C_GossipInfo.GetNumActiveQuests and C_GossipInfo.GetNumActiveQuests() or 0)
+  if quests > 0 then return nil end
+  local opts = C_GossipInfo.GetOptions() or {}
+  for i, o in ipairs(opts) do
+    if OptionKind(o) == "binder" and WantsHearth() then Select(o, i); return "binder" end
+  end
+  -- The game picks some lone options itself (selectOptionWhenOnlyOption): leave those to it.
+  if #opts == 1 and not opts[1].selectOptionWhenOnlyOption then
+    local k = OptionKind(opts[1])
+    if k and SERVICE[k] then Select(opts[1], 1); return k end
+  end
+  return nil
+end
+
+---------------------------------------------------------------------------
+-- Fast loot: with auto loot on, take everything at once instead of slot by slot.
+---------------------------------------------------------------------------
+local lastLoot = 0
+function ns.FastLoot()
+  if not (GetNumLootItems and LootSlot) then return 0 end
+  local auto = GetCVarBool and GetCVarBool("autoLootDefault")
+  if IsModifiedClick and IsModifiedClick("AUTOLOOTTOGGLE") then auto = not auto end
+  if not auto then return 0 end
+  local now = GetTime and GetTime() or 0
+  if now - lastLoot < 0.3 then return 0 end
+  -- Bags full: one error per item otherwise. The loot window takes over.
+  local free = ns.Services and ns.Services.FreeSlots()
+  if free == 0 then return 0 end
+  lastLoot = now
+  local n = GetNumLootItems() or 0
+  for i = n, 1, -1 do LootSlot(i) end
+  return n
+end
+
+---------------------------------------------------------------------------
+-- Interact key: the modern client's "Interact With Target" key talks to, loots or uses whatever
+-- is in front of you (soft targeting). Clients that have it keep it in the SoftTargetInteract
+-- setting; turning ours on sets it to always, and off puts back what it was.
+---------------------------------------------------------------------------
+local function GetCV(name)
+  if C_CVar and C_CVar.GetCVar then return C_CVar.GetCVar(name) end
+  if GetCVar then return GetCVar(name) end
+end
+local function SetCV(name, v)
+  if C_CVar and C_CVar.SetCVar then return C_CVar.SetCVar(name, v) end
+  if SetCVar then return SetCVar(name, v) end
+end
+
+function ns.InteractSupported() return GetCV("SoftTargetInteract") ~= nil end
+
+function ns.InteractKey() return GetBindingKey and GetBindingKey("INTERACTTARGET") or nil end
+
+-- Only when our setting is switched: if you change the game's own option afterwards, that stays.
+function ns.ApplyInteract()
+  local db = ns.db
+  if not (db and ns.InteractSupported()) then return end
+  if db.softInteract and not db.softInteractApplied then
+    db.softInteractPrev = GetCV("SoftTargetInteract")
+    SetCV("SoftTargetInteract", "3")
+    db.softInteractApplied = true
+  elseif not db.softInteract and db.softInteractApplied then
+    if db.softInteractPrev ~= nil then SetCV("SoftTargetInteract", db.softInteractPrev) end
+    db.softInteractPrev, db.softInteractApplied = nil, nil
+  end
+end
+
+function ns.InteractStatus()
+  if not ns.InteractSupported() then return "This game client doesn't have the interact key." end
+  local key = ns.InteractKey()
+  return key and ("Your key: " .. key .. ".") or "Bind a key to Interact With Target (Key Bindings, Targeting) to use it."
+end
+
+ns.On("Login", function() ns.ApplyInteract() end)
+ns.On("SettingsChanged", function() ns.ApplyInteract() end)
+
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE", "GOSSIP_SHOW", "QUEST_GREETING", "MERCHANT_SHOW" }) do
+for _, e in ipairs({ "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE", "GOSSIP_SHOW", "QUEST_GREETING", "MERCHANT_SHOW", "LOOT_READY" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
 
@@ -66,8 +179,12 @@ ev:SetScript("OnEvent", function(_, event)
     end
     if db.autoAccept and C_GossipInfo.GetAvailableQuests then
       local avail = C_GossipInfo.GetAvailableQuests() or {}
-      if avail[1] then C_GossipInfo.SelectAvailableQuest(avail[1].questID) end
+      if avail[1] then C_GossipInfo.SelectAvailableQuest(avail[1].questID); return end
     end
+    if db.autoGossip then ns.AutoGossip() end
+
+  elseif event == "LOOT_READY" then
+    if db.fastLoot then ns.FastLoot() end
 
   elseif event == "QUEST_GREETING" then
     if db.autoTurnIn and GetNumActiveQuests then

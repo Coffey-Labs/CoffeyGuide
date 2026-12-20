@@ -649,6 +649,18 @@ local SECTIONS = {
         " ", ns.Spawns.StatusText() }
     end },
     { "mobTooltips", "Quest objectives in mob tooltips", "Which quest a mob counts for, and how many you still need." },
+    { "questPlates", "Quest marks on nameplates",
+      "A mark and the count you still need over mobs that count for a quest in your log (greyed when someone else tagged it). Needs enemy nameplates on (V)." },
+    { "turninXP", "Turn-in XP on the XP bar",
+      "A gold band for the XP your ready quests will give when you hand them in, and a line in the XP bar's tooltip. Quests on the guide's route only." },
+  } },
+  { "Town and bags", {
+    { "townServices", "Remind me when my bags are nearly full or my gear is worn out", function()
+      return { "On the tracker, with the nearest vendor or repair NPC (Map sets the arrow). /cguide vendor, repair, inn, trainer or flight points the arrow at the nearest one.",
+        " ", "NPCs come from QuestieDB: " .. ns.Spawns.StatusText() }
+    end },
+    { "bagArrows", "Upgrade arrows on bag items",
+      "A green arrow on items that would be an upgrade over what you wear (in the game's bags and Bagnon). Needs the upgrade % in tooltips setting (Talents and gear) on." },
   } },
   { "Waypoints", {
     { "autoWaypoint", "Set waypoints for the current objective automatically" },
@@ -666,6 +678,11 @@ local SECTIONS = {
       "When you learn a new rank, buttons that had your best rank move up to it (after combat). Buttons you keep on a lower rank on purpose, macros and items stay as they are." },
     { "newSpells", "Put new spells on your action bars",
       "When you learn a spell you didn't have, it goes on the first empty button of the bar you see, then any extra bars you have shown (after combat). Spells already on a bar, passives, stances and forms, professions and racials are left out." },
+    { "spellToast", "Show new spells on screen and make their buttons glow",
+      "A card at the top of the screen, and the new button glows until you first cast it. Off: a chat line instead." },
+    { "trainerHelper", "Trainer helper",
+      "Beside the class trainer: Train recommended buys spells you don't have yet and new ranks of spells on your bars (or in a macro); ranks of spells you never press are left for later, with Train all for everything." },
+    { "learnTalent", "Learn button for the next talent on the tracker", "Out of combat, when you have a point and the plan's pick is for a level you have. Needs Talent advice on." },
     { "gearAdvisor", "Upgrade % in item tooltips and a popup for bag upgrades" },
     { "rewardHints", "Recommend the best quest reward (upgrade, else highest sell value)" },
   } },
@@ -674,6 +691,13 @@ local SECTIONS = {
     { "autoTurnIn", "Auto turn in completed quests when there's no reward choice" },
     { "sellGreys", "Sell gray items at vendors" },
     { "autoRepair", "Repair at vendors" },
+    { "fastLoot", "Fast loot", "With auto loot on, take everything at once instead of item by item." },
+    { "autoGossip", "Skip the talk with flight masters, vendors and trainers",
+      "When that's the only thing the NPC offers and there are no quests: straight to the flight map, shop or training. At an innkeeper, picks \"Make this inn your home\" when the guide's step is to set your hearthstone there (the game still asks)." },
+    { "softInteract", "Interact key", function()
+      return { "Turns on the modern client's soft targeting, so one key talks to, loots or uses whatever is in front of you.",
+        "Switching this off puts the game's own setting back; do that before removing the add-on.", " ", ns.InteractStatus() }
+    end },
   } },
   { "Accessibility, chat and add-ons", {
     { "accentGold", "Gold accent color instead of your class or theme color" },
