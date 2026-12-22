@@ -125,7 +125,7 @@ ns.AddQuestPlan("h_hillsbrad_arathi", {
   { act = "note",    text = "Melisara and Wordeen also offer City of Dalaran dungeon quests; take them only for a group run." },
   -- Hillsbrad Fields
   { act = "kill",    quest = { "Battle of Hillsbrad", 529 }, text = "Smithy: kill Blacksmith Verringtan and 4 apprentices, grab the Shipment of Iron", wp = { 1424, 32.1, 44.4, "Hillsbrad smithy" } },
-  { act = "kill",    quest = { "Battle of Hillsbrad", 532 }, text = "Town hall: kill Magistrate Burnside and 4 Councilmen, take the Registry, post the proclamation", wp = { 1424, 29.7, 41.6, "Town hall" } },
+  { act = "kill",    quest = { "Battle of Hillsbrad", 532 }, text = "Town hall: kill Magistrate Burnside and 5 Councilmen, take the Registry, post the proclamation", wp = { 1424, 29.7, 41.6, "Town hall" } },
   { act = "kill",    quest = { "Dangerous!", 567 }, obj = { "Clerk Horrace Whitesteed", "Citizen Wilkes", "Farmer Kalaba" }, text = "Kill Clerk Whitesteed, Citizen Wilkes (32.6,39.8) and Farmer Kalaba (35.9,46.5)", wp = { 1424, 29.5, 42.4, "Clerk Horrace Whitesteed" } },
   { act = "collect", quest = { "Elixir of Agony", 509 }, text = "Pick 6 Mudsnout Blossoms on the hillsides above the river southwest of Durnholde", wp = { 1424, 64.0, 59.7, "Mudsnout Blossoms" } },
   { act = "turnin",  quest = { "Battle of Hillsbrad", 529 }, npc = "High Executor Darthalia", wp = { 1424, 62.3, 20.4, "High Executor Darthalia" } },
@@ -379,7 +379,7 @@ ns.AddQuestPlan("h_dustwallow_desolace", {
   { act = "accept",  quest = { "The Severed Head", 1239 }, after = { 1238 }, text = "Search the Loose Dirt again for the orc head", wp = { 1445, 55.4, 25.9, "Loose Dirt" } },
   { act = "note",    text = "If you bought the spices, hand in Soothing Spices now; Jarl Needs a Blade wants a Moonsteel Broadsword." },
   { act = "collect", quest = { "Jarl Needs Eyes", 1206 }, text = "Darkmist Cavern: collect Unpopped Darkmist Eyes from the spiders", wp = { 1445, 35.7, 21.1, "Darkmist Cavern" } },
-  { act = "collect", quest = { "The Black Shield", 1322 }, text = "Collect 5 Acidic Venom Sacs from the Darkfang spiders on the ridges north of Brackenwall", wp = { 1445, 32.9, 22.1, "Darkfang spiders" } },
+  { act = "collect", quest = { "The Black Shield", 1322 }, text = "Collect 6 Acidic Venom Sacs from the Darkfang spiders on the ridges north of Brackenwall", wp = { 1445, 32.9, 22.1, "Darkfang spiders" } },
   { act = "turnin",  quest = { "The Black Shield", 1322 }, npc = "Do'gol", wp = { 1445, 36.5, 30.8, "Do'gol" } },
   { act = "accept",  quest = { "The Black Shield", 1323 }, npc = "Do'gol", wp = { 1445, 36.5, 30.8, "Do'gol" } },
   { act = "turnin",  quest = { "The Black Shield", 1323 }, npc = "Krog", wp = { 1445, 36.4, 31.9, "Krog" } },

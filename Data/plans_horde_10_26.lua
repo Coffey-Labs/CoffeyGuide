@@ -348,7 +348,7 @@ ns.AddQuestPlan("h_ashenvale_1", {
   { act = "kill",   quest = { "Vorsha the Lasher", 6641 }, text = "Escort Muglash to the naga brazier, put it out and hold until Vorsha dies (2 players advised)", wp = { 1440, 9.6, 27.6, "Naga brazier" } },
   { act = "turnin", quest = { "Naga at the Zoram Strand", 6442 }, npc = "Marukai", wp = { 1440, 11.7, 34.9, "Marukai" } },
   { act = "turnin", quest = { "Vorsha the Lasher", 6641 }, npc = "Warsong Runner", wp = { 1440, 12.2, 34.2, "Warsong Runner" } },
-  { act = "kill",   quest = { "Between a Rock and a Thistlefur", 216 }, text = "Kill 8 Thistlefur Avengers and 8 Thistlefur Shamans (23-24) around Thistlefur Village", wp = { 1440, 31.7, 38.0, "Thistlefur Village" } },
+  { act = "kill",   quest = { "Between a Rock and a Thistlefur", 216 }, text = "Kill 12 Thistlefur Avengers and 12 Thistlefur Shamans (23-24) around Thistlefur Village", wp = { 1440, 31.7, 38.0, "Thistlefur Village" } },
   { act = "collect",quest = { "Troll Charm", 6462 }, text = "Open the Troll Chests in the tunnels of Thistlefur Hold for 8 Troll Charms", wp = { 1440, 39.9, 34.2, "Thistlefur Hold" } },
   { act = "accept", quest = { "Freedom to Ruul", 6482 }, npc = "Ruul Snowhoof", wp = { 1440, 41.5, 34.5, "Ruul Snowhoof" } },
   { act = "kill",   quest = { "Freedom to Ruul", 6482 }, text = "Escort Ruul Snowhoof out of Thistlefur Hold; furbolgs ambush you", wp = { 1440, 38.2, 38.9, "Hold exit" } },
