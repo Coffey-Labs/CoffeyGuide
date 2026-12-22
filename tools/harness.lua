@@ -1819,6 +1819,37 @@ for _, l in ipairs(ns.db.perfReport.lines) do if l:find("Refresh >") then sawRef
 assert(sawRefresh, "Refresh listeners are named in the report")
 print("perf: " .. #ns.db.perfReport.lines .. " report lines")
 
+---------------------------------------------------------------- 3.8.1: quests that may not be offered
+-- A maybe = true quest never holds the tracker while it's untouched, and works as usual once taken.
+completed = {}; ns.completed = {}; wipe(ns.completedNames); questLog = {}; fire("QUEST_LOG_UPDATE")
+do
+  local count, savedPlan = 0, ns.char.plan
+  for _, st in ipairs(ns.route) do
+    for _, s in ipairs(ns.PlanFor(st) or {}) do
+      if s.maybe then
+        count = count + 1
+        assert(s.act == "accept", "maybe goes on the accept row: " .. s.quest[1])
+        local id = s.quest[2]
+        ns.char.plan = { [st.id] = {} }
+        for _, o in ipairs(ns.PlanFor(st)) do
+          if not (o.quest and o.quest[2] == id) then ns.char.plan[st.id][o._i] = true end
+        end
+        ns.Invalidate()
+        local _, first, _, _, waiting = ns.PlanProgress(st)
+        assert(first == nil, "a quest that isn't offered doesn't hold the plan: " .. s.quest[1])
+        assert(waiting[s._pos] == "if it's offered", "the row says why")
+        questLog = { { s.quest[1], id } }; fire("QUEST_LOG_UPDATE"); ns.Invalidate()
+        local plan, f2 = ns.PlanProgress(st)
+        assert(f2 and plan[f2].quest and plan[f2].quest[2] == id and plan[f2].act ~= "accept",
+          "once taken, its next row comes up: " .. s.quest[1])
+        questLog = {}; fire("QUEST_LOG_UPDATE")
+      end
+    end
+  end
+  ns.char.plan = savedPlan; ns.Invalidate()
+  print("maybe quests: " .. count)
+end
+
 ns.QuestItemButton = realItemButton
 CoffeyGuide_Binding("check"); CoffeyGuide_Binding("compact"); CoffeyGuide_Binding("waypoint")
 ns.db.colorblind = true; ns.db.accentGold = true; ns.Fire("SettingsChanged")

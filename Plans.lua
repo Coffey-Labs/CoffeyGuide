@@ -204,8 +204,11 @@ end
 -- A row that can't be done yet returns a short reason: its quest needs a higher level (lvl),
 -- or a quest that has to be turned in first (after = { questID, ... }). The data takes both
 -- from QuestieDB. The tracker moves on to the next row and comes back when it opens up.
+-- maybe = true marks a quest that may not be in Forever (or not yet): it stays listed but never
+-- holds the tracker, and its rows count as usual once the player has it.
 function ns.SubWaiting(s, names)
   if not s then return nil end
+  if s.maybe then return "if it's offered" end
   if s.lvl and (ns.player.level or 1) < s.lvl then return ("from level %d"):format(s.lvl) end
   if s.after then
     for _, id in ipairs(s.after) do
@@ -281,7 +284,7 @@ Compute = function(step)
       if why then
         -- An unfinished prerequisite only clears "soon" if it's in the log and this plan has
         -- its open turn-in; otherwise nothing here would ever clear the wait.
-        local soon = not (s.lvl and level < s.lvl - 1)
+        local soon = not s.maybe and not (s.lvl and level < s.lvl - 1)
         for _, id in ipairs(s.after or {}) do
           if not ns.IsQuestDone({ nil, id }) then
             local t = turninAt[id]

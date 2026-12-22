@@ -164,7 +164,7 @@ ns.ATTUNEMENTS = {
         text = "Kill Araj the Summoner in Andorhal (elite, bring a friend) for Araj's Scarab.",
         wp = { 1422, 45.3, 69.2, "Araj the Summoner" } },
       { quests = Q("The Key to Scholomance", 5511), lvl = 55, kind = "world", during = { "h_silithus" },
-        text = "High Executor Derrington hands you the Skeleton Key.", wp = { 1420, 83.1, 68.9, "High Executor Derrington" } },
+        text = "Apothecary Dithers hands you the Skeleton Key.", wp = { 1420, 83.3, 69.2, "Apothecary Dithers" } },
     },
   },
   ---------------------------------------------------------------------------
