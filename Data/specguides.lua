@@ -619,6 +619,7 @@ ns.SPECGUIDES.MAGE["Arcane"] = {
     "Leveling: Arcane to 39 (wand + free Missiles), then respec Frost at 40",
     "Dec 11: Mana Shield ranks 1-4 absorb 20% more, Fire/Frost Ward ranks 1-3 30% more",
     "Dec 17: Arcane Wrath now benefits from Arcane Subtlety and the Gnome racial Eureka!; Counterspell from Arcane Subtlety",
+    "Dec 23: base damage up: Arcane Wrath 19%, Arcane Blast 14%, Arcane Missiles 13%, Pyroblast's hit 11%, Fire Blast 9%",
   },
   source = "https://www.warcrafttavern.com/forever/guides/arcane-mage/",
   -- also: https://www.icy-veins.com/wow-forever/arcane-mage-ranged-dps-pve-rotation-cooldowns-abilities
@@ -648,6 +649,7 @@ ns.SPECGUIDES.MAGE["Fire"] = {
     "Burning Soul cuts threat by 30% and reduces pushback",
     "No Ice Block: rely on positioning, Frost Nova and Blink",
     "Master of Elements refunds mana on Fire/Frost crits",
+    "Dec 23: base damage up: Fireball's hit and Arcane Missiles 13%, Scorch 12%, Pyroblast's hit 11%, Fire Blast 9% (Fireball and Pyroblast burns unchanged)",
   },
   source = "https://www.warcrafttavern.com/forever/guides/fire-mage/",
   -- also: https://www.icy-veins.com/wow-forever/fire-mage-ranged-dps-pve-rotation-cooldowns-abilities , https://topbuilds.gg/wow-forever/dps-tier-list/
@@ -680,6 +682,7 @@ ns.SPECGUIDES.MAGE["Frost"] = {
     "Drink while waiting for respawns, not between every pull",
     "Dec 11: Ice Barrier ranks 1-2 absorb 20% more, rank 3 10% more (rank 4 unchanged)",
     "Dec 14: Winter's Chill's chance scales with the Frostbolt's cast time, so downranked Frostbolts no longer stack it faster",
+    "Dec 23: Arcane Missiles base damage up 13%",
   },
   source = "https://www.icy-veins.com/wow-forever/frost-mage-ranged-dps-pve-rotation-cooldowns-abilities",
   -- also: https://www.warcrafttavern.com/forever/guides/frost-mage/ , https://wowhandbook.com/classes/mage/leveling/
