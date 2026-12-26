@@ -739,7 +739,7 @@ ns.AddSteps{
     zone = "Undercity / Durotar", map = UC, kind = "class", optional = true,
     text = "Trainer sends you to Anastasia Hartwell in Undercity (Balnir Snapdragons) or Un'thuwa in Sen'jin Village (destroy 4 Ju-Ju Heaps).",
     faction = "Horde", classes = { "MAGE" },
-    quests = { { "The Balnir Farmstead", 1882 }, { "Ju-Ju Heaps", 1884 } }, any = true,
+    quests = { { "The Balnir Farmstead", 1882 }, { "Ju-Ju Heaps", 1884, wp = { DUROTAR, 67.9, 83.9, "Ju-Ju Heaps" } } }, any = true,
     wp = { { UC, 85.1, 10.0, "Anastasia Hartwell" }, { DUROTAR, 56.3, 75.1, "Un'thuwa" } },
     source = WH .. "mage/quests/" },
 

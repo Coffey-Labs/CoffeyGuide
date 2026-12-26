@@ -141,6 +141,8 @@ local function RowObjectives(s)
   return out
 end
 
+ns.RowObjectives = RowObjectives
+
 -- Live counts for a row in progress, e.g. "3/8" or "8/8, 2/4"; nil when there are none.
 function ns.SubProgress(s)
   if not s or not (s.act == "kill" or s.act == "collect" or s.act == "use") then return nil end
@@ -322,15 +324,20 @@ Compute = function(step)
   end
   -- Quests are counted at the place they open up (effPos), so a quest that waits for an earlier
   -- turn-in isn't passed by while the player is still working toward it.
+  -- Closest first (Router.lua) takes the quests between two trips in any order, so there only
+  -- quests from beyond the next trip say the player has moved on.
+  local anyOrder, aheadHere = ns.db.closestFirst, 0
   local byPos = {}
   for k, p in pairs(effPos) do byPos[p] = byPos[p] or {}; table.insert(byPos[p], k) end
   local missed, missedKey, ahead = {}, {}, 0
   for i = n, 1, -1 do
+    local act = plan[i].act
+    if act == "go" or act == "fp" or act == "hs" then aheadHere = 0 end
     for _, k in ipairs(byPos[i] or {}) do
       local fp = firstPos[k]
       if touched[k] then
-        ahead = ahead + 1
-      elseif not doneAt[fp] and waitQ[k] ~= "soon" and ahead >= MISSED_AFTER and not openTurninBefore[fp] then
+        ahead, aheadHere = ahead + 1, aheadHere + 1
+      elseif not doneAt[fp] and waitQ[k] ~= "soon" and ahead - (anyOrder and aheadHere or 0) >= MISSED_AFTER and not openTurninBefore[fp] then
         missedKey[k] = true
       end
     end
@@ -409,7 +416,8 @@ function ns.QuestRows(id)
 end
 
 -- Where to hand in a quest: the guide's own turn-in row (the first one not yet done, from the
--- step you're on), else Questie's turn-in NPC. Returns { npc, wp, step } or nil.
+-- step you're on), else Questie's or QuestieDB's turn-in NPC, else its place on a class quest step.
+-- Returns { npc, wp, step, listed } or nil (listed: a step without a plan that names the quest).
 function ns.TurninFor(id)
   if not id then return nil end
   local list = ns.QuestRows(id)
@@ -431,8 +439,27 @@ function ns.TurninFor(id)
     local wps = ns.SubWaypoints(pick.row)
     return { npc = pick.row.npc or (wps and wps[1] and wps[1][4]), wp = wps and wps[1], step = pick.step }
   end
-  local wp = ns.QuestieWaypoint(id, "finish")
-  if wp then return { npc = wp[4], wp = wp } end
+  local place, listed = ns.StepPlace(id, true)
+  local wp = ns.QuestieWaypoint(id, "finish") or (ns.Spawns and ns.Spawns.Finisher(id)) or (ns.QuestReady(id) and place)
+  if wp then return { npc = wp[4], wp = wp, listed = listed } end
+end
+
+-- A quest listed on a route step that has no quest-by-quest plan (class quests, mounts, dungeons):
+-- the quest's own place (wp on its entry) while you work on it, else the step's place for it. The
+-- step's places only count when it's clear which one is meant: one per quest in the same order, or
+-- just one. Also returns that step.
+function ns.StepPlace(id, ready)
+  for _, step in ipairs(ns.route or {}) do
+    if not ns.PLANS[step.id] then
+      for i, q in ipairs(step.quests or {}) do
+        if type(q) == "table" and q[2] == id then
+          if q.wp and not ready then return q.wp, step end
+          local wps = step.wp or {}
+          return #wps == #step.quests and wps[i] or (#wps == 1 and wps[1]) or nil, step
+        end
+      end
+    end
+  end
 end
 
 -- Where to work on a quest in the log that isn't finished: the first open objective row on the
@@ -810,7 +837,8 @@ end
 -- Usually the plan's first open row. A quest that is ready to hand in, whose turn-in comes later
 -- in this zone's plan and whose NPC is within NEARBY yards, goes first while you're close: you're
 -- passing by, so hand it in now. The plan order and saved progress don't change. "Later" snoozes
--- one until you move AWAY yards off or the plan reaches it.
+-- one until you move AWAY yards off or the plan reaches it. With closest first on, Router.lua picks
+-- the row when no turn-in is that close.
 local NEARBY, AWAY = 100, 150
 local snoozed = {}
 local shownKey   -- the nearby turn-in in NOW stays until AWAY yards, so it doesn't flicker at NEARBY
@@ -856,6 +884,7 @@ function ns.NowRow(step)
   if step == ns.route[ns.CurrentIndex()] and ns.ViewIndex() == ns.CurrentIndex() then
     local i, near = NearbyTurnin(step, plan, first)
     if i then return plan, i, near end
+    if ns.Router then return plan, ns.Router.Now(step, plan, first) or first end
   end
   return plan, first
 end
@@ -867,7 +896,7 @@ function ns.SnoozeNearby()
 end
 
 -- Refresh when the nearby turn-in shown in NOW changes as you walk.
-local lastNear
+local lastNear, lastPick
 function ns.CheckNearby()
   if not (ns.char and ns.route and HBD) then return end
   local step = ns.route[ns.CurrentIndex()]
@@ -876,6 +905,14 @@ function ns.CheckNearby()
   local key = near and near.key or false
   if key ~= lastNear then lastNear = key; ns.Fire("Refresh"); return end
   if near then ns.Fire("NearbyMoved", near.dist); return end
+  -- Closest first: another objective, or another group of its mobs, took over as you walked.
+  if ns.db.closestFirst then
+    local plan, i = ns.NowRow(step)
+    local pick = plan and i and (step.id .. ":" .. plan[i]._i) or false
+    local wps = pick and ns.RowWaypoints(step, plan, i)
+    if wps and wps[1] then pick = ("%s:%s:%s:%s"):format(pick, tostring(wps[1][1]), tostring(wps[1][2]), tostring(wps[1][3])) end
+    if pick ~= lastPick then lastPick = pick; ns.Fire("Refresh"); return end
+  end
   -- A ready turn-in in NOW shows which way to go: keep that current too.
   local plan, now = ns.NowRow(ns.route[ns.ViewIndex()])
   if plan and now and ns.TurninReady(plan[now]) then ns.Fire("NearbyMoved") end

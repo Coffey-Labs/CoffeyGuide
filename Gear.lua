@@ -325,6 +325,71 @@ local function PlacePopup()
   else popup:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 220) end
 end
 
+local function ContainerLink(bag, slot)
+  if C_Container and C_Container.GetContainerItemLink then return C_Container.GetContainerItemLink(bag, slot) end
+  return GetContainerItemLink and GetContainerItemLink(bag, slot)
+end
+local function NumSlots(bag)
+  if C_Container and C_Container.GetContainerNumSlots then return C_Container.GetContainerNumSlots(bag) end
+  return GetContainerNumSlots and GetContainerNumSlots(bag) or 0
+end
+
+-- The item a link is for: ID, enchant, gems, suffix and unique ID. The rest of a link is about you
+-- (level, spec) and changes while the item sits in the bag.
+local function ItemKey(link)
+  local s = type(link) == "string" and link:match("item:([%-%d:]+)")
+  if not s then return link end
+  local out = {}
+  for f in (s .. ":"):gmatch("([^:]*):") do
+    out[#out + 1] = f
+    if #out == 8 then break end
+  end
+  return table.concat(out, ":")
+end
+
+-- Where an item is in your bags now: where it was last seen, else anywhere. Nil when it's gone.
+function G.FindInBags(link, bag, slot)
+  if not link then return nil end
+  local key = ItemKey(link)
+  if bag and ItemKey(ContainerLink(bag, slot)) == key then return bag, slot end
+  for b = 0, 4 do
+    for s = 1, NumSlots(b) do
+      local l = ContainerLink(b, s)
+      if l and ItemKey(l) == key then return b, s end
+    end
+  end
+end
+
+-- Using a bag item sells, banks, mails or trades it while one of these windows is open.
+local function BusyWindow()
+  for _, n in ipairs({ "MerchantFrame", "BankFrame", "MailFrame", "TradeFrame", "AuctionHouseFrame", "AuctionFrame", "GuildBankFrame" }) do
+    local f = _G[n]
+    if type(f) == "table" and f.IsShown and f:IsShown() then return true end
+  end
+  return false
+end
+
+-- Equip what the popup shows, wherever it is now. It may have moved, or you may have put it on
+-- yourself: then your old item sits in its slot, and using that slot would put the old one back on.
+function G.EquipPopup()
+  if not (popup and popup.link) then return end
+  if InCombatLockdown() then ns.Print("Can't equip in combat."); return end
+  if BusyWindow() then ns.Print("Close the vendor, bank, mail, trade or auction window first."); return end
+  local bag, slot = G.FindInBags(popup.link, popup.bag, popup.slot)
+  popup:Hide()
+  if not bag then return end
+  if C_Container and C_Container.UseContainerItem then C_Container.UseContainerItem(bag, slot) else ns.UseBagItem(bag, slot) end
+end
+
+-- The popup goes when its item leaves your bags or is no longer an upgrade over what you wear.
+function G.CheckPopup()
+  if not (popup and popup.link and popup:IsShown()) then return end
+  local bag, slot = G.FindInBags(popup.link, popup.bag, popup.slot)
+  local pct = bag and G.Upgrade(popup.link)
+  if not (pct and pct >= 3) then popup:Hide(); return end
+  popup.bag, popup.slot = bag, slot
+end
+
 local function CreatePopup()
   local UI = ns.UI
   popup = UI.Panel("CoffeyGuideUpgrade", UIParent, 300, 64)
@@ -349,12 +414,7 @@ local function CreatePopup()
   popup.title:SetWidth(240)
   popup.sub = UI.Text(popup, "GameFontHighlightSmall"); popup.sub:SetPoint("TOPLEFT", popup.title, "BOTTOMLEFT", 0, -2)
   UI.FadeIn(popup, 10)
-  popup.equip = UI.Button(popup, "Equip", 60, function()
-    if InCombatLockdown() then ns.Print("Can't equip in combat."); return end
-    if popup.bag and C_Container and C_Container.UseContainerItem then C_Container.UseContainerItem(popup.bag, popup.slot)
-    elseif popup.bag then ns.UseBagItem(popup.bag, popup.slot) end
-    popup:Hide()
-  end, "primary")
+  popup.equip = UI.Button(popup, "Equip", 60, function() G.EquipPopup() end, "primary")
   popup.equip:SetPoint("BOTTOMRIGHT", -70, 6)
   popup.ignore = UI.Button(popup, "Ignore", 60, function() popup:Hide() end)
   popup.ignore:SetPoint("LEFT", popup.equip, "RIGHT", 4, 0)
@@ -365,15 +425,6 @@ local function CreatePopup()
     if popup.link then GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetHyperlink(popup.link); GameTooltip:Show() end
   end)
   hover:SetScript("OnLeave", function() GameTooltip:Hide() end)
-end
-
-local function ContainerLink(bag, slot)
-  if C_Container and C_Container.GetContainerItemLink then return C_Container.GetContainerItemLink(bag, slot) end
-  return GetContainerItemLink and GetContainerItemLink(bag, slot)
-end
-local function NumSlots(bag)
-  if C_Container and C_Container.GetContainerNumSlots then return C_Container.GetContainerNumSlots(bag) end
-  return GetContainerNumSlots and GetContainerNumSlots(bag) or 0
 end
 
 function G.ScanBags()
@@ -571,6 +622,7 @@ ev:SetScript("OnEvent", function(_, event)
   elseif event == "LEARNED_SPELL_IN_TAB" then G.ForgetBlocked()
   elseif event == "UPDATE_FACTION" then G.ForgetBlocked(true); return end
   if event == "PLAYER_EQUIPMENT_CHANGED" then wipe(announced); wipe(arrowFor); G.RefreshBagArrows() end
+  if event == "PLAYER_EQUIPMENT_CHANGED" or event == "BAG_UPDATE_DELAYED" then G.CheckPopup() end
   if event == "SKILL_LINES_CHANGED" or event == "LEARNED_SPELL_IN_TAB" then wipe(arrowFor) end
   if pending then return end
   pending = true

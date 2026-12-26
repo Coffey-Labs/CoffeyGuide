@@ -13,6 +13,7 @@ local MAX_SOURCES = 25   -- an item dropped by more NPCs than this is a common d
 local lib, tried
 local areaMap
 local cache = {}
+local dropText, dropCache, finishers = nil, {}, {}
 
 local function Lib()
   if tried then return lib end
@@ -25,7 +26,7 @@ local function Lib()
 end
 
 -- For tests: look for QuestieDB again.
-function S._reset() tried, lib, areaMap = nil, nil, nil; wipe(cache) end
+function S._reset() tried, lib, areaMap, dropText = nil, nil, nil, nil; wipe(cache); wipe(dropCache); wipe(finishers) end
 
 -- Is spawn data there? (QuestieDB installed, enabled and new enough.)
 function S.Available() return Lib() ~= nil end
@@ -109,7 +110,8 @@ local function Call(db, field, id)
 end
 
 -- A quest's objectives with where to find them:
--- { kind = "kill"|"item"|"object"|"explore", name, points = { [map] = { {x, y, source}, ... } }, npcs = { [id] = true } }
+-- { kind = "kill"|"item"|"object"|"explore", name, points = { [map] = { {x, y, source}, ... } }, npcs = { [id] = true },
+--   item = the item's ID for "item" }
 function S.ForQuest(qid)
   if not (qid and Lib()) then return nil end
   if cache[qid] ~= nil then return cache[qid] or nil end
@@ -138,7 +140,7 @@ function S.ForQuest(qid)
       list[#list + 1] = e
     end
     for _, o in ipairs(objs[3] or {}) do -- items: where they drop or lie
-      local e = { kind = "item", name = o[2] or Call(I, "name", o[1]), points = {}, npcs = {} }
+      local e = { kind = "item", item = o[1], name = o[2] or Call(I, "name", o[1]), points = {}, npcs = {} }
       local n = 0
       for _, nid in ipairs(Call(I, "npcDrops", o[1]) or {}) do
         n = n + 1
@@ -218,6 +220,117 @@ function S.ForNpc(npcID)
     end
   end
   return out
+end
+
+---------------------------------------------------------------------------
+-- Places for quests that aren't on the guide's route
+---------------------------------------------------------------------------
+-- The closest of some points ({ [map] = { {x, y, source}, ... } }) as a waypoint, and how far it is
+-- in yards. When the game can't say where you are: the first point of the lowest map, so the
+-- answer doesn't change from one call to the next.
+function S.Closest(points, name)
+  local HBD = LibStub and LibStub("HereBeDragons-2.0", true)
+  local px, py, pmap
+  if HBD then px, py, pmap = HBD:GetPlayerZonePosition() end
+  local best, bestD, first
+  for map, pts in pairs(points or {}) do
+    if pts[1] and (not first or map < first[1]) then first = { map, pts[1] } end
+    if px then
+      for _, p in ipairs(pts) do
+        local d = HBD:GetZoneDistance(pmap, px, py, map, p[1], p[2])
+        if d and (not bestD or d < bestD) then best, bestD = { map, p }, d end
+      end
+    end
+  end
+  best = best or first
+  if not best then return nil end
+  local p = best[2]
+  return { best[1], p[1] * 100, p[2] * 100, name or p[3] }, bestD
+end
+
+-- The closest spawn for anything a quest in your log still needs.
+function S.NearestObjective(qid)
+  if not (qid and Lib()) then return nil end
+  local best, bestD
+  for _, e in ipairs(S.ForQuest(qid) or {}) do
+    local o = LogObjective(qid, e)
+    if not (o and o.done) then
+      local wp, d = S.Closest(e.points)
+      if wp and (not best or (d and (not bestD or d < bestD))) then
+        wp[4] = wp[4] or e.name
+        best, bestD = wp, d
+      end
+    end
+  end
+  return best
+end
+
+-- Who takes a quest: { map, x, y, name }. Worked out once, so its pin stays put as you walk; not kept
+-- until the game knows where you are (it doesn't yet while you log in), as the closest spot is.
+function S.Finisher(qid)
+  if not (qid and Lib()) then return nil end
+  if finishers[qid] ~= nil then return finishers[qid] or nil end
+  local by = Call(lib.Quest, "finishedBy", qid)
+  if type(by) ~= "table" then return nil end
+  for i, db in ipairs({ lib.Npc, lib.Object }) do
+    for _, id in ipairs(type(by[i]) == "table" and by[i] or {}) do
+      local points = {}
+      local name = Call(db, "name", id)
+      AddSpawns(points, Call(db, "spawns", id), name)
+      local wp, d = S.Closest(points, name)
+      if wp then
+        local n = 0
+        for _, pts in pairs(points) do n = n + #pts end
+        if d or n == 1 then finishers[qid] = wp end
+        return wp
+      end
+    end
+  end
+end
+
+---------------------------------------------------------------------------
+-- Drop chances
+---------------------------------------------------------------------------
+-- QuestieDB keeps its drop tables as Lua source ("[item] = { [npc] = percent, ... }"). Only the one
+-- item's block is read: decoding them all would cost memory for a handful of quest items.
+local function Block(text, item)
+  if type(text) == "table" then return text[item] end
+  if type(text) ~= "string" then return nil end
+  local _, from = text:find("[" .. item .. "] = {", 1, true)
+  local to = from and text:find("}", from, true)
+  if not to then return nil end
+  local out = {}
+  for npc, pct in text:sub(from + 1, to - 1):gmatch("%[(%d+)%]%s*=%s*([%d%.]+)") do out[tonumber(npc)] = tonumber(pct) end
+  return out
+end
+
+-- The chance (percent) that a creature drops an item while you're on its quest, or nil when nobody
+-- has recorded it. In Questie's order: its corrections, then quest-only drops, then Wowhead's.
+function S.DropChance(item, npc)
+  if not (item and npc and Lib()) then return nil end
+  local c = dropCache[item]
+  if not c then
+    if not dropText then
+      local get = lib.Support and lib.Support.Get
+      local t = type(get) == "function" and get("QuestieClassicItemDrops")
+      local fix = type(get) == "function" and get("QuestieItemDropCorrections")
+      dropText = { t = type(t) == "table" and t or {}, fix = type(fix) == "table" and type(fix.Era) == "table" and fix.Era or {} }
+    end
+    c = { fix = dropText.fix[item] or {}, quest = Block(dropText.t.cmangosData, item) or {}, all = Block(dropText.t.wowheadData, item) or {} }
+    dropCache[item] = c
+  end
+  local pct = c.fix[npc]
+  -- A negative correction says which table to believe (-1 Wowhead, -2 quest-only).
+  if pct == -1 then pct = c.all[npc] elseif pct == -2 then pct = c.quest[npc] end
+  pct = pct or c.quest[npc] or c.all[npc]
+  if type(pct) ~= "number" or pct <= 0 then return nil end
+  return math.min(100, pct)
+end
+
+function S.DropText(pct)
+  if not pct then return nil end
+  if pct >= 10 then return ("%d%%"):format(pct + 0.5) end
+  return pct < 0.1 and "under 0.1%" or (("%.1f%%"):format(pct):gsub("%.0%%", "%%"))
 end
 
 -- For other modules (Services.lua): the QuestieDB handle, and one NPC's spawns by UI map.

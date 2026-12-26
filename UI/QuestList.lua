@@ -1,7 +1,8 @@
 -- Coffey's Leveling Guide quest list: the quests in your log, grouped by zone like the game's
 -- own list, with live objective counts. A quest that's ready says where it goes and which way.
 -- Click a quest for the arrow (its turn-in when ready, else where its objectives are),
--- shift-click to link it, right-click for more. By default it's its own window with no
+-- shift-click to link it, right-click for more (you can also hide one from the list there: its map
+-- pins stay). By default it's its own window with no
 -- background, on the right of the screen where the game's list sits; drag it anywhere while the
 -- UI is unlocked. It can also dock under the tracker (and hide, fade and scale with it). While
 -- it shows, the game's own quest list can be hidden so there's one list on screen.
@@ -19,6 +20,7 @@ local frame, menu
 local lines = {}           -- what's drawn: { kind, text, id, zone, ... }
 local offset = 0           -- first line shown (scrolling)
 local hasReady = false
+local showHidden = false   -- quests you hid are listed too (dimmed), to bring one back
 
 ---------------------------------------------------------------------------
 -- What the list holds
@@ -48,14 +50,19 @@ function L.Lines()
   hasReady = false
   local here = CurrentQuests()
   local collapsed = ns.char.qlCollapsed or {}
+  local hide, hiddenN = ns.char.listHide or {}, 0
   for _, gr in ipairs(ns.QuestLogSnapshot()) do
-    if #gr.quests > 0 then
+    local list = {}
+    for _, q in ipairs(gr.quests) do
+      local off = q.id and hide[q.id]
+      if off then hiddenN = hiddenN + 1 end
+      if showHidden or not off then list[#list + 1] = q end
+    end
+    if #list > 0 then
       local zone = gr.name or "Quests"
       out[#out + 1] = { kind = "zone", zone = zone, text = (collapsed[zone] and "+ " or "- ") .. zone:upper() }
       if not collapsed[zone] then
         -- Ready first, then the rest in log order.
-        local list = {}
-        for _, q in ipairs(gr.quests) do list[#list + 1] = q end
         for i, q in ipairs(list) do q._ord = i; q._ready = q.id and ns.QuestReady(q.id) or q.complete end
         table.sort(list, function(a, b)
           if (a._ready and true or false) ~= (b._ready and true or false) then return a._ready and true or false end
@@ -65,7 +72,7 @@ function L.Lines()
           local mark = q.id and here[q.id] and (UI.AccentHex() .. "\226\150\184|r ") or ""
           local tag = q.id and ns.QuestTagText and ns.QuestTagText(q.id) or ""
           out[#out + 1] = { kind = "quest", id = q.id, title = q.title,
-            text = mark .. DiffColor(q.level) .. "[" .. (q.level or "?") .. "]|r " .. "|cffffffff" .. (q.title or "?") .. "|r" .. tag
+            text = mark .. DiffColor(q.level) .. "[" .. (q.level or "?") .. "]|r " .. (q.id and hide[q.id] and "|cff808080" or "|cffffffff") .. (q.title or "?") .. "|r" .. tag
               .. (q.failed and ("  " .. ns.C("bad") .. "failed|r") or "") }
           if q._ready then
             hasReady = true
@@ -86,14 +93,30 @@ function L.Lines()
       end
     end
   end
+  if hiddenN > 0 then
+    out[#out + 1] = { kind = "hidden", text = ("|cff808080%d hidden (click to %s)|r"):format(hiddenN, showHidden and "hide again" or "show") }
+  else
+    showHidden = false
+  end
   return out
 end
+
+-- Take one quest off the list, or put it back. Only this list: the quest keeps its pins on the map
+-- and its place in the guide. Forgotten once the quest leaves your log.
+function L.Hide(id, on)
+  if not id then return end
+  ns.char.listHide = ns.char.listHide or {}
+  ns.char.listHide[id] = on and true or nil
+  L.Refresh()
+end
+function L.ShowHidden(on) showHidden = on and true or false; L.Refresh() end
 
 ---------------------------------------------------------------------------
 -- Actions
 ---------------------------------------------------------------------------
 -- Where a quest is worked on: its turn-in when ready, else its next objective's place on the
--- route, else (Questie) its turn-in or pickup.
+-- route, else (QuestieDB) the closest spawn it needs, else its place on a class quest step, else
+-- its turn-in or pickup.
 function L.Target(id)
   if not id then return nil end
   if ns.QuestReady(id) then
@@ -102,6 +125,8 @@ function L.Target(id)
   end
   local row = ns.ObjectiveFor(id)
   if row and row.wp then return row.wp, row.wp[4] end
+  local near = not ns.QuestReady(id) and (ns.Spawns and ns.Spawns.NearestObjective(id) or ns.StepPlace(id))
+  if near then return near, near[4] end
   local t = ns.TurninFor(id)
   if t and t.wp then return t.wp, t.npc end
   local wp = ns.QuestieWaypoint and ns.QuestieWaypoint(id, "start")
@@ -136,7 +161,7 @@ end
 
 local function ShowMenu(anchor, items)
   if not menu then
-    menu = UI.Panel(nil, UIParent, 170, 40)
+    menu = UI.Panel(nil, UIParent, 200, 40)
     menu:SetFrameStrata("DIALOG"); menu:SetClampedToScreen(true); menu.rows = {}
     local catcher = CreateFrame("Button", nil, UIParent)
     catcher:SetAllPoints(UIParent); catcher:SetFrameStrata("DIALOG")
@@ -172,6 +197,8 @@ local function QuestMenu(row, id, title)
   local items = { { text = "|cff808080" .. (title or "Quest"):upper() .. "|r" },
     { text = "Arrow to it", fn = function() L.Arrow(id, title) end },
     { text = "Open in the quest log", fn = function() OpenLog(id) end } }
+  local off = ns.char.listHide and ns.char.listHide[id]
+  items[#items + 1] = { text = off and "Show in this list again" or "Hide from this list (pins stay)", fn = function() L.Hide(id, not off) end }
   if IsInGroup and IsInGroup() then items[#items + 1] = { text = "Share it with the party", fn = function() ns.ShareQuest(id) end } end
   items[#items + 1] = { text = ns.C("warn") .. "Abandon...|r", fn = function() ns.ConfirmAbandon(id, title) end }
   ShowMenu(row, items)
@@ -283,6 +310,7 @@ local function NewRow()
       ns.char.qlCollapsed = ns.char.qlCollapsed or {}
       ns.char.qlCollapsed[ln.zone] = not ns.char.qlCollapsed[ln.zone] or nil
       L.Refresh()
+    elseif ln.kind == "hidden" then L.ShowHidden(not showHidden)
     elseif ln.id then
       local title = ns.logIDs[ln.id]
       if button == "RightButton" then QuestMenu(self, ln.id, title)
@@ -421,7 +449,8 @@ function L.Refresh()
   if frame:GetParent() ~= (Docked() or UIParent) then L.Place() end
   local n, max = ns.LogCount and ns.LogCount() or 0, ns.LogMax and ns.LogMax() or 20
   local ready = 0
-  for id in pairs(ns.logIDs) do if ns.QuestReady(id) then ready = ready + 1 end end
+  local hide = not showHidden and ns.char.listHide or {}
+  for id in pairs(ns.logIDs) do if not hide[id] and ns.QuestReady(id) then ready = ready + 1 end end
   frame.title:SetText(UI.AccentHex() .. "QUESTS|r" .. (ns.char.qlFolded and "  |cff808080(folded)|r" or ""))
   frame.count:SetText((ready > 0 and (ns.C("good") .. ready .. " ready|r  ") or "") .. "|cffaaaaaa" .. n .. "/" .. max .. "|r")
   local width = frame:GetWidth() - PAD * 2
@@ -447,7 +476,7 @@ function L.Refresh()
     r.text:SetWidth(width)
     r.text:SetText(ln.kind == "zone" and ("|cff8a8a8a" .. ln.text .. "|r") or ln.text)
     local h = math.max(13, r.text:GetStringHeight() or 13)
-    if ln.kind == "zone" and shown > 1 then y = y + 4 end
+    if (ln.kind == "zone" or ln.kind == "hidden") and shown > 1 then y = y + 4 end
     if y + h > maxH then shown = shown - 1; break end
     r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:SetSize(width, h)
     r:Show()
@@ -487,6 +516,17 @@ local regen = CreateFrame("Frame")
 regen:RegisterEvent("PLAYER_REGEN_ENABLED")
 ns.PerfFrame("QuestListRegen", regen)
 regen:SetScript("OnEvent", function() if ns.db then L.UpdateGameWatch() end end)
+
+-- A quest you hid is forgotten when it's handed in, abandoned or picked up again.
+local gone = CreateFrame("Frame")
+for _, e in ipairs({ "QUEST_ACCEPTED", "QUEST_REMOVED" }) do pcall(gone.RegisterEvent, gone, e) end
+ns.PerfFrame("QuestListHidden", gone)
+gone:SetScript("OnEvent", function(_, event, a, b)
+  -- Older clients send the log index before the quest ID on QUEST_ACCEPTED.
+  local id = event == "QUEST_ACCEPTED" and type(b) == "number" and b or a
+  if id and ns.char and ns.char.listHide then ns.char.listHide[id] = nil end
+end)
+ns.On("QuestTurnedIn", function(id) if id and ns.char and ns.char.listHide then ns.char.listHide[id] = nil end end)
 
 ns.On("Login", function() Create(); L.Place() end)
 ns.On("ResetPosition", function() ns.db.questListPos = nil; L.Place() end)

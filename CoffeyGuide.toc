@@ -1,12 +1,12 @@
 ## Interface: 16001
 ## Title: Coffey's Leveling Guide
 ## Notes: Leveling guide for WoW Forever: route for every race/class, talents, spec guides, gear & pre-raid BiS, professions, gold and extras. /cguide
-## Version: 3.8.2
+## Version: 3.9.0
 ## Author: Coffey Labs LLC
 ## X-Website: https://coffeylabs.org
 ## X-Copyright: Copyright (c) 2026 Coffey Labs LLC
 ## X-License: MIT
-## IconTexture: Interface\Icons\INV_Misc_Book_09
+## IconTexture: Interface\AddOns\CoffeyGuide\Art\icon
 ## SavedVariables: CoffeyGuideDB
 ## SavedVariablesPerCharacter: CoffeyGuideCharDB
 ## OptionalDeps: QuestieDB, Questie, ForeverDungeonJournal
@@ -58,6 +58,7 @@ SpellRanks.lua
 Services.lua
 QuestSpawns.lua
 QuestMap.lua
+Router.lua
 Nameplates.lua
 Gear.lua
 QoL.lua
