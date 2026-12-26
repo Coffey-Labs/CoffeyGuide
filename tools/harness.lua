@@ -1598,8 +1598,81 @@ do
   assert(not ns.Plates.Update("nameplate2"), "other mobs don't")
   assert(ns.Plates.Text(Q.NpcLines("7001")) == "3/8", "with the count")
   ns.db.questPlates = false; assert(not ns.Plates.Update("nameplate1"), "setting off"); ns.db.questPlates = true
-  Q.NpcLines, Q.MobLines, UnitName, UnitGUID, C_NamePlate = realNpc, realMob, realUnitName, realGUID, nil
   print("nameplates: quest mobs marked with their count")
+
+  -- 3.9.1: the game can hide what a mob is (a "secret" GUID or name). type() still says "string",
+  -- but reading it, comparing it or using it as a table key is an error for add-ons.
+  local SECRETS, realType = {}, type
+  local function secret()
+    local function no() error("attempt to use a secret value", 2) end
+    local s = setmetatable({}, { __index = no, __newindex = no, __call = no, __lt = no, __le = no, __eq = no })
+    SECRETS[s] = "string"
+    return s
+  end
+  type = function(v) return SECRETS[v] or realType(v) end
+  issecretvalue = function(v) return SECRETS[v] ~= nil end
+  local _, memo = debug.getupvalue(ns.Plates._forget, 1)
+  assert(realType(memo) == "table", "the nameplate memo")
+  local function noSecretKeys() for k in pairs(memo) do assert(not SECRETS[k], "a secret as a table key") end end
+  local openName, openGUID, stubNpc, stubMob = UnitName, UnitGUID, Q.NpcLines, Q.MobLines
+  local function hide(guid, name)
+    UnitGUID = guid and function() return secret() end or openGUID
+    UnitName = name and function() return secret() end or openName
+  end
+  for _, a in ipairs({ { true, true }, { true, false }, { false, true } }) do
+    -- With the real lookups: no errors, and no guesses.
+    Q.NpcLines, Q.MobLines = realNpc, realMob
+    hide(a[1], a[2]); ns.Plates._forget()
+    fire("NAME_PLATE_UNIT_REMOVED", "nameplate2"); fire("NAME_PLATE_UNIT_ADDED", "nameplate2")
+    assert(not ns.Plates.Update("nameplate2"), "a hidden mob: no mark")
+    noSecretKeys()
+    assert(ns.Spawns.NpcID(secret()) == nil and realNpc(secret()) == nil and realMob(secret()) == nil, "nothing to say about a secret")
+  end
+  Q.NpcLines, Q.MobLines = stubNpc, stubMob
+  -- Seen first, hidden when the fight starts: the mark stays, and the count still moves.
+  hide(false, false); ns.Plates._forget()
+  fire("NAME_PLATE_UNIT_REMOVED", "nameplate1"); fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+  assert(ns.Plates.Update("nameplate1"), "marked while the game says what it is")
+  hide(true, true); fire("UNIT_FLAGS", "nameplate1")
+  assert(ns.Plates.Update("nameplate1"), "still marked in the fight")
+  ns.Plates._forget(); assert(ns.Plates.Update("nameplate1"), "and after the quest log changed")
+  -- A hidden name (and no QuestieDB to go by the ID) isn't remembered as "counts for nothing".
+  Q.NpcLines = function() return nil end
+  Q.MobLines = function(n) return n == "Hexed Troll" and stubNpc("7001") or nil end
+  hide(false, true); ns.Plates._forget()
+  fire("NAME_PLATE_UNIT_REMOVED", "nameplate1"); fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+  assert(not ns.Plates.Update("nameplate1"), "only an ID, and nothing to look it up in")
+  hide(false, false); assert(ns.Plates.Update("nameplate1"), "marked once the name is known")
+  Q.NpcLines, Q.MobLines = stubNpc, stubMob; ns.Plates._forget(); hide(true, true)
+  -- The nameplate goes to another mob the game hides: not the last one's mark.
+  fire("NAME_PLATE_UNIT_REMOVED", "nameplate1"); fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+  assert(not ns.Plates.Update("nameplate1"), "a new hidden mob doesn't get the last one's mark")
+  -- Out of combat the game tells again.
+  local realUpdate, again = ns.Plates.Update, {}
+  ns.Plates.Update = function(u) again[u] = realUpdate(u) return again[u] end
+  hide(false, false); fire("PLAYER_REGEN_ENABLED")
+  ns.Plates.Update = realUpdate
+  assert(again.nameplate1, "looked at again after the fight")
+  noSecretKeys()
+  -- Mob tooltips: a hidden name or tooltip line doesn't cost the lines the GUID gives.
+  local function tooltip(unit)
+    local t = { lines = {} }
+    function t:GetUnit() return "?", unit end
+    function t:GetName() return "HarnessTip" end
+    function t:NumLines() return 2 end
+    function t:AddLine(x) self.lines[#self.lines + 1] = x end
+    function t:Show() end
+    return t
+  end
+  HarnessTipTextLeft2 = { GetText = function() return secret() end }
+  hide(false, true); local tt = tooltip("nameplate1"); Q._tooltip(tt)
+  assert(tt.lines[1] == "Trollbane" and tt.lines[2]:find("3/8", 1, true), "tooltip lines from the GUID")
+  hide(true, true); Q.NpcLines, Q.MobLines = realNpc, realMob
+  tt = tooltip("nameplate1"); Q._tooltip(tt); assert(#tt.lines == 0, "all hidden: no lines, no error")
+  tt = tooltip(secret()); Q._tooltip(tt); assert(#tt.lines == 0, "a hidden unit too")
+  HarnessTipTextLeft2, type, issecretvalue = nil, realType, nil
+  Q.NpcLines, Q.MobLines, UnitName, UnitGUID, C_NamePlate = realNpc, realMob, realUnitName, realGUID, nil
+  print("secret values: hidden mobs cause no errors, known ones keep their mark")
 
   -- Town services: nearest vendor from QuestieDB, bag and repair heads-ups.
   local V = ns.Services

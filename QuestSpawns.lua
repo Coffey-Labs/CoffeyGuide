@@ -345,6 +345,7 @@ function S.Call(db, field, id) return Call(db, field, id) end
 
 -- The NPC ID in a creature's GUID ("Creature-0-...-<npcID>-<spawnUID>").
 function S.NpcID(guid)
+  guid = ns.Plain(guid)
   if type(guid) ~= "string" then return nil end
   local kind, id = guid:match("^(%a+)%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
   if kind == "Creature" or kind == "Vehicle" then return tonumber(id) end

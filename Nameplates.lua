@@ -16,20 +16,31 @@ local pending = false
 -- show the same few mobs, and UNIT_FLAGS fires often in a fight).
 local memo, memoKey = {}, nil
 local NONE = {}
+-- What the game said each nameplate unit is. It can stop saying so (a fight starts, and the GUID
+-- and name become secret): it's still the same mob until the nameplate goes, so its mark stays.
+local guids, names = {}, {}
+local function Forget(unit) guids[unit], names[unit] = nil, nil end
+local function Identity(unit)
+  local guid, name = ns.Plain(UnitGUID and UnitGUID(unit)), ns.Plain(UnitName(unit))
+  if guid then guids[unit] = guid end
+  if name then names[unit] = name end
+  return guids[unit], names[unit]
+end
+
 local function Lines(unit)
   local Q = ns.QuestMap
   if not Q then return nil end
   local key = ns.MemoKey and ns.MemoKey() or nil
   if key ~= memoKey then wipe(memo); memoKey = key end
-  local guid = UnitGUID and UnitGUID(unit)
+  local guid, name = Identity(unit)
   local npc = ns.Spawns and ns.Spawns.NpcID and ns.Spawns.NpcID(guid)
-  local name = UnitName(unit)
   local k = npc or name
-  if k == nil then return nil end
+  if k == nil then return nil end -- hidden since it came into view
   local v = memo[k]
   if v == nil then
     v = (Q.NpcLines and Q.NpcLines(guid)) or (Q.MobLines and Q.MobLines(name)) or NONE
-    memo[k] = v
+    -- "Nothing" without a name to go by isn't an answer for the next one of these.
+    if v ~= NONE or name then memo[k] = v end
   end
   return v ~= NONE and v or nil
 end
@@ -103,20 +114,21 @@ local function Soon()
 end
 
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UNIT_FLAGS" }) do
+for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UNIT_FLAGS", "PLAYER_REGEN_ENABLED" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
 ns.PerfFrame("Nameplates", ev)
 ev:SetScript("OnEvent", function(_, event, unit)
   if not ns.db then return end
-  if event == "NAME_PLATE_UNIT_ADDED" then P.Update(unit)
+  if event == "NAME_PLATE_UNIT_ADDED" then Forget(unit); P.Update(unit)
   elseif event == "NAME_PLATE_UNIT_REMOVED" then
     local plate = PlateFor(unit)
     if plate and marks[plate] then marks[plate]:Hide() end
+    Forget(unit)
   elseif event == "UNIT_FLAGS" then
     -- Tapped or died: only nameplate units matter.
     if type(unit) == "string" and unit:find("^nameplate") then P.Update(unit) end
-  else Soon() end
+  else Soon() end -- after a fight, the game may tell again what a mob is
 end)
 
 ns.On("SettingsChanged", Soon)
