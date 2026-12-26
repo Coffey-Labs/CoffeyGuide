@@ -1850,6 +1850,339 @@ do
   print("maybe quests: " .. count)
 end
 
+---------------------------------------------------------------- 3.9.0
+completed = {}; ns.completed = {}; wipe(ns.completedNames); questLog = {}; fire("QUEST_LOG_UPDATE")
+do
+  -- The bag-upgrade popup: equips the item where it is now, and goes when you put it on yourself.
+  local G = ns.Gear
+  local realUp, realLink, realUse, realSlots = G.Upgrade, C_Container.GetContainerItemLink, C_Container.UseContainerItem, C_Container.GetContainerNumSlots
+  local bag, usedSlot, worth = { "item:5001::::::::12", nil, nil }, nil, 20
+  C_Container.GetContainerNumSlots = function(b) return b == 0 and 3 or 0 end
+  C_Container.GetContainerItemLink = function(b, s) return b == 0 and bag[s] or nil end
+  C_Container.UseContainerItem = function(_, s) usedSlot = s end
+  G.Upgrade = function(l) return l and l:find("item:5001") and worth or nil end
+  fire("PLAYER_EQUIPMENT_CHANGED")
+  local pop = _G.CoffeyGuideUpgrade
+  assert(pop and pop._shown and pop.slot == 1, "popup for the upgrade in slot 1")
+  bag[1], bag[3] = "item:4000", "item:5001::::::::13" -- moved, and you gained a level
+  G.EquipPopup()
+  assert(usedSlot == 3 and not pop._shown, "equips the item from the slot it's in now")
+  usedSlot = nil; bag = { "item:5001" }; fire("PLAYER_EQUIPMENT_CHANGED"); assert(pop._shown, "shown again")
+  bag[1] = "item:4000"; G.EquipPopup()
+  assert(usedSlot == nil and not pop._shown, "you wear it already: nothing is swapped back")
+  bag[1] = "item:5001"; fire("PLAYER_EQUIPMENT_CHANGED"); assert(pop._shown, "shown for the next checks")
+  MerchantFrame = mock("MerchantFrame"); G.EquipPopup()
+  assert(usedSlot == nil and pop._shown, "at a vendor, using the item would sell it: not then"); MerchantFrame = nil
+  bag[1] = "item:4000"; G.CheckPopup(); assert(not pop._shown, "gone from the bags: the popup goes too")
+  G.Upgrade, C_Container.GetContainerItemLink, C_Container.UseContainerItem, C_Container.GetContainerNumSlots = realUp, realLink, realUse, realSlots
+  print("upgrade popup: follows the item, never swaps the old one back")
+
+  -- One NPC, several quests: one pin, gold when any is ready.
+  local Q = ns.QuestMap
+  local function sp(kind, id, x, npc, o) local r = { kind = kind, id = id, map = 1, x = x, y = 0.5, npc = npc, key = kind .. ":" .. id }; for k, v in pairs(o or {}) do r[k] = v end; return r end
+  local m = Q.Merge({ sp("turnin", 1, 0.5, "Ann", { grey = true }), sp("turnin", 2, 0.505, "Ann", { ready = true }), sp("accept", 3, 0.5, "Ann"),
+    sp("turnin", 4, 0.505, "Bob", { grey = true }), sp("area", 5, 0.5) })
+  assert(#m == 3, "Ann's three quests share a pin; Bob and the area have their own: " .. #m)
+  assert(m[1].id == 2 and m[1].ready and #m[1].others == 2 and m[1].others[1].id == 3, "the ready one on top, then the !")
+  print("map pins: one per NPC, gold when anything is ready")
+
+  -- Escort quests are left to you, and don't hold up the NPC's others.
+  local took, said, realPrint = 0, 0, ns.Print
+  local realAccept, realID, realText, realTitle = AcceptQuest, GetQuestID, GetObjectiveText, GetTitleText
+  AcceptQuest = function() took = took + 1 end
+  GetObjectiveText = function() return "Kill 8 wolves." end
+  GetTitleText = function() return "A Title" end
+  ns.Print = function() said = said + 1 end
+  local wasAuto = ns.db.autoAccept; ns.db.autoAccept = true
+  GetQuestID = function() return 435 end; fire("QUEST_DETAIL"); fire("QUEST_DETAIL")
+  assert(took == 0 and said == 1, "an escort isn't accepted for you; said once")
+  assert(ns.PickAvailable({ { 435, "Escorting Erland" } }) == nil, "not opened again right away")
+  assert(ns.PickAvailable({ { 863, "The Escape" }, { 10, "Plain" } }) == 2, "the others first")
+  assert(ns.PickAvailable({ { 863, "The Escape" } }) == 1, "then the escort, for you to read")
+  GetQuestID = function() return 10 end; GetTitleText = function() return "Plain" end; fire("QUEST_DETAIL")
+  assert(took == 1, "any other quest: accepted")
+  GetObjectiveText = function() return "Escort Someone to safety." end; fire("QUEST_DETAIL"); assert(took == 1, "known by its text too")
+  GetObjectiveText = function() return "Bring the escorted... no" end; assert(not ns.IsEscort(11, GetObjectiveText()), "whole word only")
+  ns.db.escortAsk = false; GetQuestID = function() return 435 end; fire("QUEST_DETAIL"); assert(took == 2, "option off: accepted"); ns.db.escortAsk = true
+  ns.db.autoAccept, ns.Print = wasAuto, realPrint
+  AcceptQuest, GetQuestID, GetObjectiveText, GetTitleText = realAccept, realID, realText, realTitle
+  print("auto-accept: escorts are left to you")
+
+  -- Bankers.
+  local picked
+  local opts = { { icon = 132050, gossipOptionID = 9 } }
+  C_GossipInfo = { GetOptions = function() return opts end, SelectOption = function(id) picked = id end }
+  assert(ns.AutoGossip() == "banker" and picked == 9, "a banker: straight to the bank")
+  opts = { { icon = 132053, gossipOptionID = 1 }, { icon = 132050, gossipOptionID = 8 } }
+  assert(ns.AutoGossip() == "banker" and picked == 8, "also when the banker has more to say")
+  opts = { { icon = 132050, gossipOptionID = 1 }, { icon = 132050, gossipOptionID = 2 } }; picked = nil
+  assert(ns.AutoGossip() == nil and picked == nil, "two banks: yours to choose")
+  C_GossipInfo = nil
+
+  -- The game's own quest icons: off, back as it was, not in combat; another character's setting too.
+  local CV, combat = { questPOI = "1" }, true
+  local realCombat = InCombatLockdown
+  C_CVar = { GetCVar = function(n) return CV[n] end, SetCVar = function(n, v) CV[n] = v end }
+  InCombatLockdown = function() return combat end
+  ns.db.hideGamePOI = true; ns.ApplyGamePOI(); assert(CV.questPOI == "1", "not in combat")
+  combat = false; fire("PLAYER_REGEN_ENABLED"); assert(CV.questPOI == "0", "after combat")
+  ns.char.poiHidden, ns.char.poiPrev = nil, nil; ns.ApplyGamePOI() -- a second character, the game's setting shared
+  ns.db.hideGamePOI = false; ns.ApplyGamePOI(); assert(CV.questPOI == "1" and not ns.char.poiHidden, "off: put back")
+  CV.questPOI = "0"; ns.ApplyGamePOI(); assert(CV.questPOI == "0", "your own choice in the game's options stays")
+  C_CVar, InCombatLockdown, ns.db.poiPrev = nil, realCombat, nil
+  print("bankers, and the game's quest icons on request")
+
+  -- Hide one quest from the list; the map keeps its pins.
+  questLog = { { "Quest A", 70001 }, { "Quest B", 70002 } }; fire("QUEST_LOG_UPDATE")
+  local function listed() local s, tail = {}, nil; for _, ln in ipairs(ns.QuestList.Lines()) do if ln.kind == "quest" then s[ln.id] = true elseif ln.kind == "hidden" then tail = ln end end; return s, tail end
+  ns.QuestList.Hide(70001, true)
+  local s, tail = listed()
+  assert(not s[70001] and s[70002] and tail and tail.text:find("1 hidden"), "one hidden, and the list says so")
+  ns.QuestList.ShowHidden(true); s = listed(); assert(s[70001], "shown on a click"); ns.QuestList.ShowHidden(false)
+  fire("QUEST_REMOVED", 70001); s, tail = listed(); assert(s[70001] and not tail, "abandoned: forgotten")
+  ns.QuestList.Hide(70001, true); fire("QUEST_ACCEPTED", 3, 70001); assert(not ns.char.listHide[70001], "picked up again: back on the list")
+  questLog = {}; fire("QUEST_LOG_UPDATE")
+  print("quest list: hide one, show hidden, forget when it leaves the log")
+
+  -- QuestieDB: mentioned once; drop chances; places for quests that aren't on the route.
+  local told = 0
+  ns.Print = function(t) if t:find("QuestieDB") then told = told + 1 end end
+  ns.db.questieDBTold = nil
+  Q.MentionQuestieDB({ sp("turnin", 1, 0.5) }); assert(told == 0, "nothing to add: not mentioned")
+  Q.MentionQuestieDB({ sp("area", 1, 0.5) }); Q.MentionQuestieDB({ sp("area", 1, 0.5) }); assert(told == 1, "mentioned once")
+  ns.Print = realPrint
+  GetLibQuestieDB = function()
+    return {
+      Quest = { objectives = function(q) if q == 70001 then return { nil, nil, { { 4887, "Crawler Mucus" } } } end end,
+                finishedBy = function(q) if q == 70001 then return { { 7100 } } end end, triggerEnd = function() end },
+      Npc = { name = function(n) return n == 7100 and "Vornal" or "Crawler" end,
+              spawns = function(n) return n == 7100 and { [9001] = { { 10, 10 } } } or { [9001] = { { 40, 50 }, { 90, 90 } } } end },
+      Item = { npcDrops = function(i) return i == 4887 and { 7001, 7002, 7003 } or nil end }, Object = {},
+      Support = { Get = function(n)
+        if n == "ZoneDB" then return { private = { areaIdToUiMapId = "return { [9001] = 1411 }", areaIdToUiMapIdOverride = "return {}" } } end
+        if n == "QuestieClassicItemDrops" then return {
+          wowheadData = "return {\n    [48] = { -- Other\n        [7001] = 1,\n    },\n    [4887] = { -- Crawler Mucus\n        [7001] = 12.5,\n        [7002] = 3.04,\n        [7003] = 8,\n    },\n}",
+          cmangosData = "return {\n    [4887] = { -- Crawler Mucus\n        [7001] = 55.4,\n        [7003] = 60,\n    },\n}" } end
+        if n == "QuestieItemDropCorrections" then return { Era = { [4887] = { [7003] = -1 } } } end
+      end },
+    }
+  end
+  local S = ns.Spawns
+  S._reset()
+  assert(S.DropChance(4887, 7001) == 55.4 and S.DropChance(4887, 7002) == 3.04, "quest-only drops first, then Wowhead's")
+  assert(S.DropChance(4887, 7003) == 8, "a correction that names Wowhead wins")
+  assert(S.DropChance(4887, 9999) == nil and S.DropChance(48000, 7001) == nil, "nobody recorded it: nothing")
+  assert(S.DropText(55.4) == "55%" and S.DropText(3.04) == "3%" and S.DropText(3.26) == "3.3%" and S.DropText(100) == "100%", "how it reads")
+  questLog = { { "A Solvent Spirit", 70001 } }
+  OBJECTIVES[70001] = { { text = "Crawler Mucus: 2/8", finished = false, numFulfilled = 2, numRequired = 8 } }
+  fire("QUEST_LOG_UPDATE")
+  local guid = "Creature-0-1-2-3-7001-0000"
+  local l = Q.NpcLines(guid); assert(l and not l[1].drops, "off by default")
+  ns.db.dropChance = true; l = Q.NpcLines(guid); assert(l[1].drops[l[1].objectives[1]] == "55%", "the chance beside the objective"); ns.db.dropChance = false
+  PLAYER_POS = { 1411, 0.85, 0.85 }
+  local wp = ns.QuestList.Target(70001); assert(wp and wp[2] == 90, "off the route: the arrow goes to the closest spawn")
+  OBJECTIVES[70001] = nil; questLog = { { "A Solvent Spirit", 70001, true } }; fire("QUEST_LOG_UPDATE")
+  local label; wp, label = ns.QuestList.Target(70001); assert(wp[2] == 10 and label == "Vornal", "ready: to who takes it")
+  GetLibQuestieDB = nil; S._reset(); PLAYER_POS = nil
+  -- A class quest without QuestieDB: its own place while you work on it, the NPC when it's ready.
+  local realRoute = ns.route
+  ns.route = { { id = "t_class", quests = { { "One", 70005 }, { "Two", 70006, wp = { 5, 1, 1, "Heaps" } } }, wp = { { 5, 20, 20, "A" }, { 5, 30, 30, "B" } } } }
+  assert(ns.StepPlace(70006)[4] == "Heaps" and ns.StepPlace(70006, true)[4] == "B" and ns.StepPlace(70005)[4] == "A", "class quest places")
+  ns.route = realRoute
+  questLog = {}; fire("QUEST_LOG_UPDATE")
+  print("QuestieDB: told once, drop chances, places off the route")
+
+  -- Rounds: exact, and the same as trying every order.
+  local R = ns.Router
+  math.randomseed(7)
+  for n = 1, 6 do
+    local px, py = {}, {}
+    for i = 1, n do px[i], py[i] = math.random(1000), math.random(1000) end
+    local start, d = {}, {}
+    for i = 1, n do start[i] = math.sqrt(px[i] ^ 2 + py[i] ^ 2); d[i] = {}; for j = 1, n do d[i][j] = math.sqrt((px[i] - px[j]) ^ 2 + (py[i] - py[j]) ^ 2) end end
+    local cost, order = R._Rounds(n, start, d)
+    local best = {}
+    local function try(seq, seen, c)
+      if #seq == n then if not best[seq[1]] or c < best[seq[1]] then best[seq[1]] = c end; return end
+      for j = 1, n do if not seen[j] then
+        seen[j] = true; seq[#seq + 1] = j
+        try(seq, seen, c + (#seq == 1 and start[j] or d[seq[#seq - 1]][j]))
+        seq[#seq] = nil; seen[j] = nil
+      end end
+    end
+    try({}, {}, 0)
+    for i = 1, n do
+      assert(math.abs(cost[i] - best[i]) < 1e-6, "the shortest round from each start")
+      local o, c = order(i), start[i]
+      for k = 2, #o do c = c + d[o[k - 1]][o[k]] end
+      assert(#o == n and o[1] == i and math.abs(c - cost[i]) < 1e-6, "and the order that gives it")
+    end
+  end
+
+  -- Closest first, quests to do together and the route line, on a made-up step.
+  local realPlans, realIndex, realView, realState = ns.PLANS, ns.CurrentIndex, ns.ViewIndex, ns.StepState
+  local M = 1411
+  local function row(act, id, x, y, o) local r = { act = act, quest = { "Q" .. id, id }, wp = { M, x, y, "P" .. id } }; for k, v in pairs(o or {}) do r[k] = v end; return r end
+  local plan = { row("kill", 71001, 50, 80), row("collect", 71002, 57, 40), row("collect", 71003, 60, 45), row("turnin", 71001, 50, 78),
+    { act = "go", text = "Go north", wp = { M, 10, 10 } }, row("collect", 71004, 90, 12) }
+  local st = { id = "t_router", title = "Router test", kind = "zone", min = 1, max = 60, quests = {} }
+  ns.PLANS = setmetatable({ t_router = plan }, { __index = realPlans })
+  ns.route = { st }; ns.CurrentIndex = function() return 1 end; ns.ViewIndex = function() return 1 end
+  ns.QuestRows(); local savedPlan = ns.char.plan; ns.char.plan = {}
+  local realRows, realObjFor = ns.QuestRows, ns.ObjectiveFor
+  ns.QuestRows = function(id) local o; for _, r in ipairs(plan) do if r.quest and r.quest[2] == id then o = o or {}; o[#o + 1] = { step = st, row = r } end end; return o end
+  local function logAll(readyID)
+    questLog = {}
+    for id = 71001, 71004 do
+      questLog[#questLog + 1] = { "Q" .. id, id, id == readyID }
+      local full = id == readyID
+      OBJECTIVES[id] = { { text = ("Thing %d: %d/8"):format(id, full and 8 or 2), finished = full, numFulfilled = full and 8 or 2, numRequired = 8 } }
+    end
+    fire("QUEST_LOG_UPDATE"); ns.Invalidate()
+  end
+  logAll()
+  PLAYER_POS = { M, 0.50, 0.10 } -- far north, like standing in Orgrimmar
+  local _, i = ns.NowRow(st); assert(i == 1, "off: the plan's order")
+  ns.db.closestFirst = true; ns.Fire("SettingsChanged"); ns.Invalidate()
+  _, i = ns.NowRow(st); assert(i == 2, "on: what's on the way comes first, not the far camp: " .. tostring(i))
+  local up = ns.UpNext(st, ns.PlanFor(st), 2, nil, 9)
+  assert(up[1] == 3 and up[2] == 1, "then the rest of the round")
+  for _, x in ipairs(up) do if x == 6 then assert(up[#up] == 6 or up[#up - 1] == 6, "beyond the trip: last") end end
+  PLAYER_POS = { M, 0.50, 0.55 }; ns.Invalidate()
+  _, i = ns.NowRow(st); assert(i == 2, "no flicker as you walk past: it stays on the one it chose")
+  ns.char.plan = { t_router = { [2] = true, [3] = true } }; ns.Invalidate()
+  _, i = ns.NowRow(st); assert(i == 1, "those done: the camp")
+  logAll(71001); _, i = ns.NowRow(st); assert(i == 4, "then its turn-in")
+  ns.char.plan = {}; logAll(); PLAYER_POS = { M, 0.50, 0.79 }; ns.ToggleClosest(); ns.ToggleClosest(); ns.Invalidate()
+  _, i = ns.NowRow(st); assert(i == 1, "standing at the plan's next one: that")
+  ns.logInfo[71002] = ns.logInfo[71002] or {}; ns.logInfo[71002].level = 99; local realLevel = ns.player.level; ns.player.level = 12
+  PLAYER_POS = { M, 0.57, 0.38 }; ns.ToggleClosest(); ns.ToggleClosest(); ns.Invalidate()
+  _, i = ns.NowRow(st); assert(i ~= 2, "a quest far above your level doesn't jump the queue")
+  ns.logInfo[71002].level = nil; ns.player.level = realLevel
+  PLAYER_POS = nil; ns.Invalidate(); _, i = ns.NowRow(st); assert(i == 1, "no position (an instance): the plan's order")
+  -- Accepts taken out of order don't mark the earlier ones as passed by.
+  local hub = {}
+  for k = 1, 8 do hub[k] = row("accept", 72000 + k, 10 + k, 50) end
+  hub[9] = { act = "go", text = "Go", wp = { M, 90, 90 } }
+  for k = 10, 14 do hub[k] = row("accept", 72000 + k, 80, 80) end
+  ns.PLANS = setmetatable({ t_hub = hub }, { __index = realPlans })
+  local hs = { id = "t_hub", title = "Hub", kind = "zone", min = 1, max = 60, quests = {} }
+  ns.route = { hs }
+  questLog = {}; for k = 5, 8 do questLog[#questLog + 1] = { "Q", 72000 + k } end; fire("QUEST_LOG_UPDATE"); ns.Invalidate()
+  local _, _, _, missed = ns.PlanProgress(hs); assert(not missed[1], "closest first: four taken further down the hub, the first still open")
+  ns.db.closestFirst = false; ns.Invalidate(); _, _, _, missed = ns.PlanProgress(hs); assert(missed[1], "in plan order that means you passed it by")
+  ns.db.closestFirst = true
+  for k = 10, 13 do questLog[#questLog + 1] = { "Q", 72000 + k } end; fire("QUEST_LOG_UPDATE"); ns.Invalidate()
+  _, _, _, missed = ns.PlanProgress(hs); assert(missed[1], "four from beyond the trip: passed by")
+  ns.db.closestFirst = false
+
+  -- Together: the one 58 yards away, not the far camp.
+  ns.PLANS = setmetatable({ t_router = plan }, { __index = realPlans }); ns.route = { st }; logAll()
+  local also = ns.Together(st, ns.PlanFor(st), 2, 3)
+  assert(#also == 1 and also[1].id == 71003 and also[1].row == plan[3], "done in the same area")
+  ns.db.showTogether = false; assert(#ns.Together(st, ns.PlanFor(st), 2, 3) == 0, "option off"); ns.db.showTogether = true
+  ns.char.plan = { t_router = { [1] = true } }; ns.Invalidate(); ns.Fire("Refresh") -- the tracker draws it
+  assert(_G.CoffeyGuideTracker.alsoLabel._shown, "ALSO IN THIS AREA on the tracker")
+  ns.char.plan = {}
+
+  -- With QuestieDB: by where the mobs are, not the plan's one point; one far straggler doesn't count.
+  GetLibQuestieDB = function()
+    local pts = { { 90, 90 } }
+    for k = 0, 8 do pts[#pts + 1] = { 50 + (k % 3) * 0.5, 14 + math.floor(k / 3) * 0.5 } end
+    for k = 0, 8 do pts[#pts + 1] = { 20 + (k % 3) * 0.5, 80 + math.floor(k / 3) * 0.5 } end
+    return {
+      Quest = { objectives = function(q) if q == 71003 then return { { { 7301, "Tiger" } } } end end, finishedBy = function() end, triggerEnd = function() end },
+      Npc = { name = function() return "Tiger" end, spawns = function(n) return n == 7301 and { [9001] = pts } or nil end },
+      Item = {}, Object = {},
+      Support = { Get = function() return { private = { areaIdToUiMapId = "return { [9001] = 1411 }", areaIdToUiMapIdOverride = "return {}" } } end },
+    }
+  end
+  ns.Spawns._reset(); logAll()
+  ns.db.closestFirst = false; ns.ToggleClosest()
+  PLAYER_POS = { M, 0.52, 0.10 }; ns.Invalidate()
+  _, i = ns.NowRow(st)
+  local wps = ns.RowWaypoints(st, ns.PlanFor(st), i)
+  assert(i == 3 and math.abs(wps[1][2] - 50.5) < 1 and math.abs(wps[1][3] - 14.5) < 1, ("the tigers' closest camp: row %s at %.1f, %.1f"):format(tostring(i), wps[1][2], wps[1][3]))
+  PLAYER_POS = { M, 0.88, 0.88 }; ns.ToggleClosest(); ns.ToggleClosest(); ns.Invalidate(); ns.NowRow(st)
+  wps = ns.RowWaypoints(st, ns.PlanFor(st), 3)
+  assert(wps[1][2] < 89, "one straggler isn't a camp")
+  -- One row, two kinds of mob: the arrow leaves the ones you're done with.
+  local spots = { [7301] = { { 40, 50 } }, [7302] = { { 80, 50 } }, [7303] = { { 10, 10 } } }
+  local two = { row("kill", 71002, 20, 50) }
+  local later = row("collect", 71003, 21, 50)
+  GetLibQuestieDB = function()
+    return {
+      Quest = { objectives = function(q) if q == 71002 then return { { { 7301, "Boar" }, { 7302, "Scorpid" } } } end end,
+                finishedBy = function(q) if q == 70009 then return { { 7304 } } end end, triggerEnd = function() end },
+      Npc = { name = function(n) return n == 7301 and "Boar" or n == 7302 and "Scorpid" or "Taker" end,
+              spawns = function(n) if n == 7304 then return { [9001] = { { 10, 10 } }, [9002] = { { 50, 50 } } } end return spots[n] and { [9001] = spots[n] } end },
+      Item = {}, Object = {},
+      Support = { Get = function() return { private = { areaIdToUiMapId = "return { [9001] = 1411, [9002] = 1413 }", areaIdToUiMapIdOverride = "return {}" } } end },
+    }
+  end
+  ns.Spawns._reset()
+  two[2] = later
+  local st2 = { id = "t_two", title = "Two", kind = "zone", min = 1, max = 60, quests = {} }
+  ns.PLANS = setmetatable({ t_two = two }, { __index = realPlans }); ns.route = { st2 }
+  local function boars(b, sc)
+    questLog = { { "Q71002", 71002 }, { "Q71003", 71003 } }
+    OBJECTIVES[71002] = { { text = "Boar slain: " .. b .. "/8", finished = b == 8, numFulfilled = b, numRequired = 8 },
+      { text = "Scorpid slain: " .. sc .. "/8", finished = sc == 8, numFulfilled = sc, numRequired = 8 } }
+    OBJECTIVES[71003] = { { text = "Thing: 0/8", finished = false, numFulfilled = 0, numRequired = 8 } }
+    fire("QUEST_LOG_UPDATE"); ns.Invalidate()
+  end
+  local function arrow() ns.Invalidate(); local p, n = ns.NowRow(st2); return ns.RowWaypoints(st2, p, n)[1][2], n end
+  boars(2, 0); PLAYER_POS = { M, 0.40, 0.45 }; ns.ToggleClosest(); ns.ToggleClosest()
+  if not ns.db.closestFirst then ns.ToggleClosest() end
+  assert(arrow() == 40, "on the boars")
+  PLAYER_POS = { M, 0.65, 0.50 }; assert(arrow() == 40, "it stays on them while you wander")
+  boars(8, 0); assert(arrow() == 80, "boars done: on to the scorpids, wherever you are")
+  boars(2, 0); PLAYER_POS = { M, 0.41, 0.50 }; arrow()
+  ns.char.plan = { t_two = { [2] = true } }
+  local x, n = arrow(); assert(n == 1 and x == 40, "the only row left: still the mobs beside you, not the plan's point across the zone")
+  ns.char.plan = {}
+  -- Who takes a quest: not settled until the game knows where you are.
+  PLAYER_POS = nil; ns.Spawns.Finisher(70009)
+  PLAYER_POS = { 1413, 0.5, 0.5 }
+  if HBD_MOCK:GetZoneDistance(1413, 0.5, 0.5, 1413, 0.5, 0.5) then
+    assert(ns.Spawns.Finisher(70009)[1] == 1413, "the closest one, once you're in the world")
+    PLAYER_POS = { M, 0.1, 0.1 }; assert(ns.Spawns.Finisher(70009)[1] == 1413, "and then it stays put")
+  end
+  ns.PLANS = setmetatable({ t_router = plan }, { __index = realPlans }); ns.route = { st }
+  ns.db.closestFirst = false; GetLibQuestieDB = nil; ns.Spawns._reset(); logAll()
+  -- A dungeon's entrance beside NOW doesn't make its quests part of the area.
+  local dungeon = { id = "t_dungeon", kind = "dungeon", title = "A dungeon", quests = { { "Hides", 71009 } }, wp = { { M, 57, 41, "Entrance" } } }
+  ns.route = { st, dungeon }; questLog[#questLog + 1] = { "Hides", 71009 }
+  OBJECTIVES[71009] = { { text = "Hide: 0/8", finished = false, numFulfilled = 0, numRequired = 8 } }; fire("QUEST_LOG_UPDATE")
+  for _, t in ipairs(ns.Together(st, ns.PlanFor(st), 2, 9)) do assert(t.id ~= 71009, "dungeon quests stay out") end
+  dungeon.kind = "class"; local found
+  for _, t in ipairs(ns.Together(st, ns.PlanFor(st), 2, 9)) do found = found or t.id == 71009 end
+  assert(found, "a class quest there does count")
+  ns.route = { st }; OBJECTIVES[71009] = nil; logAll()
+
+  -- The route line: dots on the map, a number per place, gone with the option.
+  PLAYER_POS = { M, 0.50, 0.10 }; ns.Invalidate()
+  local before = #PIN_LOG.world
+  R.Draw(true)
+  local badges, dots = {}, 0
+  for _, p in ipairs(PIN_LOG.world) do
+    if rawget(p.icon, "isBadge") == true then badges[#badges + 1] = p.icon.text._text
+    elseif p.x and rawget(p.icon, "info") == nil and p.flag == 0 then dots = dots + 1; assert(p.x > 0 and p.x < 1 and p.y > 0 and p.y < 1, "dots stay on the map") end
+  end
+  assert(badges[1] == "1, 4" and #badges == 5 and dots > 20 and dots <= 150, ("route line: %d numbers (%s), %d dots"):format(#badges, tostring(badges[1]), dots))
+  ns.db.routeLine = false; R.Draw(true); assert(#PIN_LOG.world <= before, "option off: gone"); ns.db.routeLine = true
+  R.Clear()
+  assert(#R.Line(0.1, 0.5, 0.9, 0.5, 2 / 3, 0.013) == 60 and #R.Line(0.1, 0.5, 0.101, 0.5, 1, 0.013) == 0, "evenly spaced")
+  local cx1, cy1, cx2 = R.Clip(0.5, 0.5, 2.5, 0.5); assert(cx1 == 0.5 and cy1 == 0.5 and cx2 == 1, "a leg off the map ends at its edge")
+  assert(R.Clip(1.2, 0.5, 2, 0.5) == nil and R.Clip(0.2, 0.2, 0.8, 0.8) == 0.2, "all outside: none of it; all inside: all of it")
+
+  ns.QuestRows, ns.ObjectiveFor = realRows, realObjFor
+  ns.PLANS, ns.route, ns.CurrentIndex, ns.ViewIndex, ns.char.plan, PLAYER_POS = realPlans, realRoute, realIndex, realView, savedPlan, nil
+  for id = 71001, 71004 do OBJECTIVES[id] = nil end
+  questLog = {}; fire("QUEST_LOG_UPDATE"); ns.Fire("Refresh")
+  print("router: closest first, same area, route line")
+end
+
 ns.QuestItemButton = realItemButton
 CoffeyGuide_Binding("check"); CoffeyGuide_Binding("compact"); CoffeyGuide_Binding("waypoint")
 ns.db.colorblind = true; ns.db.accentGold = true; ns.Fire("SettingsChanged")

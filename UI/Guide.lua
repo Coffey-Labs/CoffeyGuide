@@ -20,12 +20,15 @@ local TABS = {
 ---------------------------------------------------------------------------
 -- Selector row (pooled small buttons)
 ---------------------------------------------------------------------------
--- Up to two rows of option buttons above the list (e.g. view, then build or spec).
+-- Up to two sets of option buttons above the list (e.g. view, then build or spec). They sit below
+-- the tab's description, however many lines that takes, and wrap when the window is too narrow.
 local selButtons = { {}, {} }
+local HEADER_MIN, ROW_H = 46, 26
+
 local function SelectorRow(row, options, current, onPick)
   local pool = selButtons[row]
   for _, b in ipairs(pool) do b:Hide() end
-  local x, y = 0, -46 - (row - 1) * 26
+  pool.used = #(options or {})
   for i, opt in ipairs(options or {}) do
     local b = pool[i]
     if not b then
@@ -34,22 +37,37 @@ local function SelectorRow(row, options, current, onPick)
     end
     b:SetText(opt.label)
     b:SetWidth(math.max(70, b.text:GetStringWidth() + 26))
-    b:ClearAllPoints()
-    b:SetPoint("TOPLEFT", g.content, "TOPLEFT", x, y)
-    x = x + b:GetWidth() + 4
     b:SetActive(opt.value == current)
     b:SetScript("OnClick", function() onPick(opt.value) end)
     b:Show()
   end
-  return options and #options > 0
 end
 
 local function SetSelector(options, current, onPick, options2, current2, onPick2)
-  local rows = 0
-  if SelectorRow(1, options, current, onPick) then rows = 1 end
-  if SelectorRow(2, options2, current2, onPick2) then rows = 2 end
+  SelectorRow(1, options, current, onPick)
+  SelectorRow(2, options2, current2, onPick2)
+end
+
+-- Place the buttons and the list under the header. Runs once a tab has set all of them.
+local function LayoutHeader()
+  if not g then return end
+  local sub = g.sub:GetText()
+  local subH = sub and sub ~= "" and g.sub:GetStringHeight() or 0
+  local y = math.max(HEADER_MIN, math.ceil(g.title:GetStringHeight() + 4 + subH + 8))
+  local width = g.content:GetWidth()
+  for _, pool in ipairs(selButtons) do
+    local x = 0
+    for i = 1, pool.used or 0 do
+      local b = pool[i]
+      if x > 0 and width > 0 and x + b:GetWidth() > width then x = 0; y = y + ROW_H end
+      b:ClearAllPoints()
+      b:SetPoint("TOPLEFT", g.content, "TOPLEFT", x, -y)
+      x = x + b:GetWidth() + 4
+    end
+    if (pool.used or 0) > 0 then y = y + ROW_H end
+  end
   g.listHolder:ClearAllPoints()
-  g.listHolder:SetPoint("TOPLEFT", g.content, "TOPLEFT", 0, -48 - rows * 26)
+  g.listHolder:SetPoint("TOPLEFT", g.content, "TOPLEFT", 0, -y - 2)
   g.listHolder:SetPoint("BOTTOMRIGHT", g.content, "BOTTOMRIGHT", 0, 0)
 end
 
@@ -624,6 +642,10 @@ local SECTIONS = {
     { "showOptional", "Show optional steps (dungeons, side content)" },
     { "nearbyTurnin", "Put a ready turn-in close by first",
       "When a quest in your log is ready and its turn-in NPC is within 100 yards, the tracker shows it first. The plan order doesn't change." },
+    { "closestFirst", "Do the closest objectives first",
+      "Off: the plan's own order, worked out for XP along the way. On: of what you can do before the plan next moves you on (a trip, a flight, your hearthstone), the shortest round from where you stand. Quests well above your level keep their place, and so do tagged elite and group quests while you're on your own. With QuestieDB it goes by where the mobs really are. Also /cguide closest." },
+    { "showTogether", "Show quests to do together",
+      "Under the current objective: other quests in your log that are done in the same area." },
     { "groupTags", "Tag elite and group quests; offer Skip when you're solo" },
     { "logWarn", "Warn before your quest log overflows" },
     { "dungeonPrep", "Remind me to pick up dungeon quests first" },
@@ -648,7 +670,16 @@ local SECTIONS = {
       return { "A dot for every spawn of the mobs, objects and item drops your open objectives need, with a shaded area over each group, from the QuestieDB addon (Questie itself can stay off). Click a dot for the arrow.",
         " ", ns.Spawns.StatusText() }
     end },
+    { "routeLine", "Your route on the world map", "A dotted line from you through the next stops, numbered in order." },
+    { "hideGamePOI", "Hide the game's own quest icons on the world map", function()
+      return { ns.GamePOISupported() and "So the map doesn't show your quests twice. Switching this off puts the game's own setting back; do that before removing the add-on."
+        or "This game client doesn't have that setting." }
+    end },
     { "mobTooltips", "Quest objectives in mob tooltips", "Which quest a mob counts for, and how many you still need." },
+    { "dropChance", "Drop chances in mob tooltips (needs QuestieDB)", function()
+      return { "How often a mob drops the quest item you need, from Questie's records. Mostly from Classic, so quests new in Forever often have none. Needs the mob tooltips setting on.",
+        " ", ns.Spawns.StatusText() }
+    end },
     { "questPlates", "Quest marks on nameplates",
       "A mark and the count you still need over mobs that count for a quest in your log (greyed when someone else tagged it). Needs enemy nameplates on (V)." },
     { "turninXP", "Turn-in XP on the XP bar",
@@ -688,12 +719,13 @@ local SECTIONS = {
   } },
   { "Automation (hold Shift to bypass)", {
     { "autoAccept", "Auto-accept quests", "Leave this off if DialogueUI or Immersion already automates quests." },
+    { "escortAsk", "Leave escort quests to me", "Escorts start as soon as they're accepted, so auto-accept opens them but lets you press Accept when you're ready." },
     { "autoTurnIn", "Auto turn in completed quests when there's no reward choice" },
     { "sellGreys", "Sell gray items at vendors" },
     { "autoRepair", "Repair at vendors" },
     { "fastLoot", "Fast loot", "With auto loot on, take everything at once instead of item by item." },
-    { "autoGossip", "Skip the talk with flight masters, vendors and trainers",
-      "When that's the only thing the NPC offers and there are no quests: straight to the flight map, shop or training. At an innkeeper, picks \"Make this inn your home\" when the guide's step is to set your hearthstone there (the game still asks)." },
+    { "autoGossip", "Skip the talk with flight masters, vendors, trainers and bankers",
+      "When that's the only thing the NPC offers and there are no quests: straight to the flight map, shop, training or bank. A banker opens the bank even with more to say. At an innkeeper, picks \"Make this inn your home\" when the guide's step is to set your hearthstone there (the game still asks)." },
     { "softInteract", "Interact key", function()
       return { "Turns on the modern client's soft targeting, so one key talks to, loots or uses whatever is in front of you.",
         "Switching this off puts the game's own setting back; do that before removing the add-on.", " ", ns.InteractStatus() }
@@ -806,7 +838,7 @@ function ns.BuildSettings(parent)
   info:SetPoint("TOPLEFT", 0, -y); info:SetWidth(540)
   info:SetText("Coffey's Leveling Guide by Coffey Labs LLC - " .. ns.WEBSITE ..
     "\nKey bindings: Options > Keybindings > AddOns > Coffey's Leveling Guide." ..
-    "\nCommands: /cguide (toggle tracker), /cguide guide, quests, talents, spec, gear, prof, gold, dungeons, settings, next, prev, check, compact, wp, pace, sync, welcome, reset, resetpos, talentdebug, support." ..
+    "\nCommands: /cguide (toggle tracker), /cguide guide, quests, talents, spec, gear, prof, gold, dungeons, settings, next, prev, check, compact, closest, wp, pace, sync, welcome, reset, resetpos, talentdebug, support." ..
     "\nData: wowhandbook.com, icy-veins.com, warcrafttavern.com, warcraftmaps.com, topbuilds.gg and Blizzard's hotfix notes (Nov 2026). Level bands are approximate.")
   y = y + info:GetStringHeight() + 20
   c:SetHeight(y)
@@ -879,6 +911,8 @@ local function Render()
   g.list:SetFilter(g.search:GetText())
   render[currentTab](g.list)
   g.list:Done()
+  LayoutHeader()
+  C_Timer.After(0, LayoutHeader) -- text just set can still measure as one line until the next frame
   if scrollToCurrent then
     scrollToCurrent = false
     if currentTab == "route" and not g.list.filter then

@@ -165,7 +165,7 @@ end
 ns.On("Login", function()
   if not LDB or not DBIcon then return end
   local obj = LDB:NewDataObject("CoffeyGuide", {
-    type = "launcher", text = "Coffey's Leveling Guide", icon = "Interface\\Icons\\INV_Misc_Book_09",
+    type = "launcher", text = "Coffey's Leveling Guide", icon = "Interface\\AddOns\\" .. ADDON .. "\\Art\\icon",
     OnClick = function(_, button) CoffeyGuide_OnAddonCompartmentClick(nil, button) end,
     OnTooltipShow = function(tt)
       tt:AddLine("Coffey's Leveling Guide", 1, 0.82, 0)

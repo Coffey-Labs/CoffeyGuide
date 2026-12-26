@@ -39,19 +39,82 @@ local function Repair()
 end
 
 ---------------------------------------------------------------------------
--- Talk options: a flight master opens the map, a vendor or trainer its window, when that's the
--- only thing the NPC offers and there are no quests. "Make this inn your home" only when the
--- guide's current objective is to set your hearthstone (the game still asks to confirm).
+-- Escort quests start the moment you accept them, ready or not, so auto-accept can leave those to
+-- you. The game tags most of them; the rest are listed here.
 ---------------------------------------------------------------------------
-local SERVICE = { taxi = true, vendor = true, trainer = true }
-local ICONS = { [132057] = "taxi", [132060] = "vendor", [132058] = "trainer", [132052] = "binder" }
+local TAG_ESCORT = 84
+local ESCORTS = {}
+for _, id in ipairs({ 155, 219, 309, 434, 435, 648, 660, 665, 667, 731, 836, 863, 898, 938, 945, 976, 994, 995, 1144,
+  1222, 1270, 1273, 1393, 1440, 1560, 1651, 2742, 2767, 2845, 2904, 2969, 3367, 3382, 3525, 3982, 4121, 4245, 4261,
+  4265, 4322, 4491, 4770, 4901, 4904, 4966, 5203, 5321, 5713, 5821, 5943, 5944, 6132, 6403, 6482, 6523, 6544, 6641,
+  -- New in Forever.
+  87491, 91696, 93125, 93572, 93585, 94556, 94969, 95056, 96204, 96811, 97331, 99053, 99123, 99144, 99435 }) do
+  ESCORTS[id] = true
+end
+
+-- text: the quest's objective text, when its window is open (English clients).
+function ns.IsEscort(id, text)
+  if id and ESCORTS[id] then return true end
+  if id and C_QuestLog and C_QuestLog.GetQuestTagInfo then
+    local ok, info = pcall(C_QuestLog.GetQuestTagInfo, id)
+    if ok and type(info) == "table" and info.tagID == TAG_ESCORT then return true end
+  end
+  return type(text) == "string" and text:lower():find("%f[%a]escort%f[%A]") ~= nil
+end
+
+-- An escort left to you isn't opened again for a while: closing its window can bring the NPC's list
+-- back, and picking it from there each time would never let you leave.
+local ASK_AGAIN = 60
+local asked = {} -- quest ID and title -> when
+local function Asked(id, title)
+  local t = (id and asked[id]) or (title and asked[title])
+  return t ~= nil and GetTime() - t < ASK_AGAIN
+end
+
+local function AutoAccept()
+  local id = GetQuestID and GetQuestID()
+  local text = GetObjectiveText and GetObjectiveText()
+  if ns.db.escortAsk ~= false and ns.IsEscort(id, text) then
+    local title = GetTitleText and GetTitleText()
+    if not Asked(id, title) then ns.Print("Escort quest: it starts when you accept, so that's left to you.") end
+    if id then asked[id] = GetTime() end
+    if title then asked[title] = GetTime() end
+    return false
+  end
+  AcceptQuest()
+  return true
+end
+ns.AutoAcceptQuest = AutoAccept
+
+-- Which of an NPC's quests to open: list = { { id, title }, ... }. Escorts go last, so they don't
+-- hold up the others, and not again right after you were asked. Returns the index or nil.
+function ns.PickAvailable(list)
+  local escort
+  for i, q in ipairs(list) do
+    if ns.db.escortAsk == false then return i end
+    if not Asked(q[1], q[2]) then
+      if not ns.IsEscort(q[1]) then return i end
+      escort = escort or i
+    end
+  end
+  return escort
+end
+
+---------------------------------------------------------------------------
+-- Talk options: a flight master opens the map, a vendor, trainer or banker its window, when that's
+-- the only thing the NPC offers and there are no quests. A banker's bank also when the NPC has more
+-- to say. "Make this inn your home" only when the guide's current objective is to set your
+-- hearthstone (the game still asks to confirm).
+---------------------------------------------------------------------------
+local SERVICE = { taxi = true, vendor = true, trainer = true, banker = true }
+local ICONS = { [132057] = "taxi", [132060] = "vendor", [132058] = "trainer", [132052] = "binder", [132050] = "banker" }
 
 local function OptionKind(o)
   if type(o.type) == "string" then return o.type:lower() end
   if type(o.icon) == "number" then return ICONS[o.icon] end
   if type(o.icon) == "string" then
     local i = o.icon:lower()
-    for _, k in ipairs({ "taxi", "vendor", "trainer", "binder" }) do if i:find(k, 1, true) then return k end end
+    for _, k in ipairs({ "taxi", "vendor", "trainer", "binder", "banker" }) do if i:find(k, 1, true) then return k end end
   end
 end
 
@@ -86,6 +149,16 @@ function ns.AutoGossip()
   if #opts == 1 and not opts[1].selectOptionWhenOnlyOption then
     local k = OptionKind(opts[1])
     if k and SERVICE[k] then Select(opts[1], 1); return k end
+  end
+  if #opts > 1 then
+    local bank
+    for i, o in ipairs(opts) do
+      if OptionKind(o) == "banker" then
+        if bank then return nil end -- two kinds of bank: yours to choose
+        bank = i
+      end
+    end
+    if bank then Select(opts[bank], bank); return "banker" end
   end
   return nil
 end
@@ -148,8 +221,54 @@ function ns.InteractStatus()
   return key and ("Your key: " .. key .. ".") or "Bind a key to Interact With Target (Key Bindings, Targeting) to use it."
 end
 
-ns.On("Login", function() ns.ApplyInteract() end)
-ns.On("SettingsChanged", function() ns.ApplyInteract() end)
+---------------------------------------------------------------------------
+-- The game's own quest icons and areas on the world map: its questPOI setting. Off on request, so
+-- the map doesn't show everything twice, and put back as it was when the option goes off. The
+-- setting is kept per character, so what it was is too.
+---------------------------------------------------------------------------
+function ns.GamePOISupported() return GetCV("questPOI") ~= nil end
+
+local poiPending = false
+function ns.ApplyGamePOI()
+  local db, char = ns.db, ns.char
+  if not (db and char and ns.GamePOISupported()) then return end
+  local want = db.hideGamePOI and true or false
+  if want == (char.poiHidden and true or false) then return end
+  if InCombatLockdown() then poiPending = true; return end
+  poiPending = false
+  if want then
+    local now = GetCV("questPOI")
+    -- Off already because we did it on another character: what it was there is what it was here.
+    if now == "0" and db.poiPrev then char.poiPrev = db.poiPrev else char.poiPrev = now end
+    if now ~= "0" then db.poiPrev = now end
+    SetCV("questPOI", "0")
+    char.poiHidden = true
+  else
+    if char.poiPrev ~= nil then SetCV("questPOI", char.poiPrev) end
+    char.poiPrev, char.poiHidden = nil, nil
+  end
+end
+
+-- With questPOI off, the game opens the world map by itself when you log in: close it again. Questie
+-- does the same when it's the one that turned it off.
+local poiEv, poiLogin = CreateFrame("Frame"), true
+poiEv:RegisterEvent("PLAYER_ENTERING_WORLD")
+poiEv:RegisterEvent("PLAYER_REGEN_ENABLED")
+ns.PerfFrame("GamePOI", poiEv)
+poiEv:SetScript("OnEvent", function(_, event)
+  if event == "PLAYER_REGEN_ENABLED" then
+    if poiPending then ns.ApplyGamePOI() end
+    return
+  end
+  if not poiLogin then return end
+  poiLogin = false
+  if ns.char and ns.char.poiHidden and WorldMapFrame and WorldMapFrame:IsShown() and HideUIPanel and not InCombatLockdown() then
+    HideUIPanel(WorldMapFrame)
+  end
+end)
+
+ns.On("Login", function() ns.ApplyInteract(); ns.ApplyGamePOI() end)
+ns.On("SettingsChanged", function() ns.ApplyInteract(); ns.ApplyGamePOI() end)
 
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE", "GOSSIP_SHOW", "QUEST_GREETING", "MERCHANT_SHOW", "LOOT_READY" }) do
@@ -162,7 +281,7 @@ ev:SetScript("OnEvent", function(_, event)
   if not db or Bypass() then return end
 
   if event == "QUEST_DETAIL" and db.autoAccept then
-    AcceptQuest()
+    AutoAccept()
 
   elseif event == "QUEST_PROGRESS" and db.autoTurnIn then
     if IsQuestCompletable() then CompleteQuest() end
@@ -178,8 +297,10 @@ ev:SetScript("OnEvent", function(_, event)
       end
     end
     if db.autoAccept and C_GossipInfo.GetAvailableQuests then
-      local avail = C_GossipInfo.GetAvailableQuests() or {}
-      if avail[1] then C_GossipInfo.SelectAvailableQuest(avail[1].questID); return end
+      local avail, list = C_GossipInfo.GetAvailableQuests() or {}, {}
+      for i, q in ipairs(avail) do list[i] = { q.questID, q.title } end
+      local pick = ns.PickAvailable(list)
+      if pick then C_GossipInfo.SelectAvailableQuest(avail[pick].questID); return end
     end
     if db.autoGossip then ns.AutoGossip() end
 
@@ -193,7 +314,14 @@ ev:SetScript("OnEvent", function(_, event)
         if isComplete then SelectActiveQuest(i); return end
       end
     end
-    if db.autoAccept and GetNumAvailableQuests and GetNumAvailableQuests() > 0 then SelectAvailableQuest(1) end
+    if db.autoAccept and GetNumAvailableQuests then
+      local list = {}
+      for i = 1, GetNumAvailableQuests() or 0 do
+        list[i] = { GetAvailableQuestInfo and (select(5, GetAvailableQuestInfo(i))) or nil, GetAvailableTitle and GetAvailableTitle(i) or nil }
+      end
+      local pick = ns.PickAvailable(list)
+      if pick then SelectAvailableQuest(pick) end
+    end
 
   elseif event == "MERCHANT_SHOW" then
     if db.sellGreys then SellGreys() end

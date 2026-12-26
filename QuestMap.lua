@@ -65,16 +65,53 @@ function Q.Specs()
   return out
 end
 
+-- One NPC often has several quests for you, and their pins would sit on top of each other: they
+-- become one pin that lists them all. It wears the mark that matters most, as the game does over an
+-- NPC's head: a gold ? if anything is ready, then !, then the grey ones.
+local SAME_SPOT, SAME_NPC = 0.0015, 0.01 -- of the map's size
+local function Rank(sp)
+  if sp.kind == "turnin" then return sp.ready and 4 or 1 end
+  return sp.grey and 2 or 3
+end
+function Q.Merge(specs)
+  local out, groups = {}, {}
+  for _, sp in ipairs(specs) do
+    local home
+    if sp.kind ~= "area" then
+      for _, g in ipairs(groups) do
+        local dx, dy = math.abs(g.map - sp.map) > 0 and 1 or math.abs(g.x - sp.x), math.abs(g.y - sp.y)
+        local reach = (sp.npc and sp.npc == g.npc) and SAME_NPC or SAME_SPOT
+        if dx <= reach and dy <= reach then home = g; break end
+      end
+    end
+    if home then home[#home + 1] = sp
+    else
+      local g = { sp, map = sp.map, x = sp.x, y = sp.y, npc = sp.npc }
+      out[#out + 1] = g
+      if sp.kind ~= "area" then groups[#groups + 1] = g end
+    end
+  end
+  for i, g in ipairs(out) do
+    table.sort(g, function(a, b)
+      local ra, rb = Rank(a), Rank(b)
+      if ra ~= rb then return ra > rb end
+      return a.key < b.key
+    end)
+    local top = g[1]
+    top.others = nil
+    for j = 2, #g do top.others = top.others or {}; top.others[j - 1] = g[j] end
+    out[i] = top
+  end
+  return out
+end
+
 ---------------------------------------------------------------------------
 -- Drawing
 ---------------------------------------------------------------------------
 local pool, shown = {}, {}
 local lastKey
 
-local function PinTooltip(pin)
-  local i = pin.info
-  if not i then return end
-  GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
+local function QuestLines(i)
   GameTooltip:AddLine(i.title or "Quest", 1, 0.82, 0)
   if i.kind == "accept" then
     GameTooltip:AddLine("Pick up" .. (i.npc and (" from " .. i.npc) or ""), 1, 1, 1)
@@ -93,13 +130,16 @@ local function PinTooltip(pin)
   if i.row and i.kind == "area" then
     local text = ns.SubText(i.row):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
     GameTooltip:AddLine(text, 0.75, 0.75, 0.75, true)
-    -- Without QuestieDB this ring is all there is: say how to get a dot for every spawn.
-    local st = ns.db.questSpawns ~= false and ns.Spawns and ns.Spawns.Status()
-    if st and st ~= "ok" and st ~= "questie" then
-      GameTooltip:AddLine("For a dot at every spawn: " .. ns.Spawns.StatusText(), 0.6, 0.6, 0.6, true)
-    end
   end
   if i.step and i.step.title then GameTooltip:AddLine(i.step.title, 0.55, 0.55, 0.55) end
+end
+
+local function PinTooltip(pin)
+  local i = pin.info
+  if not i then return end
+  GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
+  QuestLines(i)
+  for _, o in ipairs(i.others or {}) do QuestLines(o) end
   if pin.world then GameTooltip:AddLine("Click: arrow here", 0.5, 0.5, 0.5) end
   GameTooltip:Show()
 end
@@ -146,11 +186,28 @@ function Q.Clear()
   lastKey = nil
 end
 
+-- The guide works without QuestieDB, so it's mentioned once (per account), the first time it would
+-- have added something: an objective on the map with no spawn dots.
+function Q.MentionQuestieDB(specs)
+  if ns.db.questieDBTold or ns.db.questSpawns == false or not ns.Spawns then return end
+  local st = ns.Spawns.Status()
+  if st == "ok" or st == "questie" then return end
+  for _, sp in ipairs(specs) do
+    if sp.kind == "area" then
+      ns.db.questieDBTold = true
+      ns.Print("Optional: with the QuestieDB add-on, the map also shows a dot for every spawn your quests need. The guide works without it. "
+        .. ns.Spawns.StatusText())
+      return
+    end
+  end
+end
+
 function Q.Update(force)
   if not (Pins and ns.db and ns.char) then return end
   if Q.UpdateSpawns then Q.UpdateSpawns(force) end
   if not ns.db.questPins then if lastKey then Q.Clear() end; return end
-  local specs = Q.Specs()
+  local specs = Q.Merge(Q.Specs())
+  Q.MentionQuestieDB(specs)
   -- The minimap only gets pins on the map you're on (and ready turn-ins, which sit on its edge
   -- from anywhere): HereBeDragons moves every minimap pin each frame you move.
   local pmap = HBD and HBD:GetPlayerZone()
@@ -162,7 +219,10 @@ function Q.Update(force)
     return a.key < b.key
   end)
   local keys = { tostring(pmap) }
-  for _, sp in ipairs(specs) do keys[#keys + 1] = sp.key .. (spawned[sp.id] and "s" or "") end
+  for _, sp in ipairs(specs) do
+    keys[#keys + 1] = sp.key .. (spawned[sp.id] and "s" or "")
+    for _, o in ipairs(sp.others or {}) do keys[#keys + 1] = "+" .. o.key end
+  end
   local key = table.concat(keys, "|")
   if key == lastKey and not force then return end
   Q.Clear()
@@ -367,6 +427,7 @@ local function ClustersFor(e, map, pts)
   end
   return byMap[map]
 end
+Q.ClustersFor = ClustersFor
 
 -- Shaded areas under the dots, when the map knows that pin level.
 local function LevelType(name)
@@ -374,6 +435,7 @@ local function LevelType(name)
   local types = type(m) == "table" and m.frameLevelTypes
   return type(types) == "table" and types[name] ~= nil and name or nil
 end
+Q.LevelType = LevelType
 
 -- The minimap shows the dots nearest you: picked again once you've walked a fair way.
 local MOVE = 80
@@ -500,7 +562,8 @@ end
 -- item drops).
 function Q.NpcLines(guid)
   local S = ns.Spawns
-  local hits = S and S.Available() and S.ForNpc(S.NpcID(guid))
+  local npc = S and S.NpcID(guid)
+  local hits = S and S.Available() and S.ForNpc(npc)
   if not hits then return nil end
   local out, byQuest = {}, {}
   for _, it in ipairs(hits) do
@@ -510,7 +573,12 @@ function Q.NpcLines(guid)
       byQuest[it.quest] = q
       out[#out + 1] = q
     end
-    q.objectives[#q.objectives + 1] = it.log or { name = it.obj.name }
+    local o = it.log or { name = it.obj.name }
+    q.objectives[#q.objectives + 1] = o
+    if ns.db.dropChance and it.obj.item then
+      q.drops = q.drops or {}
+      q.drops[o] = S.DropText(S.DropChance(it.obj.item, npc))
+    end
   end
   return out
 end
@@ -540,9 +608,15 @@ local function OnUnitTooltip(tt)
       for _, o in ipairs(q.objectives) do
         local text = (o.name or "?"):gsub("^%l", string.upper)
         if o.need and o.need > 1 then text = text .. (": %d/%d"):format(o.have or 0, o.need) end
-        tt:AddLine("  - " .. text, 0.85, 0.85, 0.85)
+        local drop = q.drops and q.drops[o]
+        tt:AddLine("  - " .. text .. (drop and ("  |cff9a9a9a(" .. drop .. " drop)|r") or ""), 0.85, 0.85, 0.85)
       end
       added = true
+    elseif q.drops then
+      for _, o in ipairs(q.objectives) do
+        local drop = q.drops[o]
+        if drop then tt:AddLine("  " .. (o.name or "?"):gsub("^%l", string.upper) .. ": " .. drop .. " drop", 0.6, 0.6, 0.6); added = true end
+      end
     end
   end
   if added then tt:Show() end

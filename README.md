@@ -25,11 +25,19 @@ uses that name and the `/fg` command.
   the tracker or floats (right-click it). `/way x y [note]` points it anywhere.
 - **Quest list** in its own see-through window on the right, where the game's list sits (or
   docked under the tracker): the quests in your log by zone with live counts; ready ones say
-  where they go and which way. Click for the arrow, shift-click to link, right-click to share
-  or abandon. Drag it anywhere while the UI is unlocked.
+  where they go and which way. Click for the arrow, shift-click to link, right-click to share,
+  abandon, or hide a quest from the list (it stays on the map). Drag it anywhere while the UI
+  is unlocked.
 - **Quest pins** on the world map and minimap: ! where the stop you're on picks up quests,
   ? where quests in your log are handed in (gold when ready), and a ring over each
-  objective you still need. Mob tooltips name the quest objective a mob counts for.
+  objective you still need. An NPC with several of your quests gets one pin that lists them all.
+  Mob tooltips name the quest objective a mob counts for.
+- **Your route on the world map**: a dotted line from you through the next stops, numbered.
+- **Closest first** (off by default): does the objectives between two trips in the shortest round
+  from where you stand, instead of the plan's order, which is worked out for XP. `/cguide closest`
+  switches it.
+- **Also in this area**: under the current objective, the other quests in your log that are done
+  in the same place.
 - **New spell ranks on your action bars**: when you learn a new rank, buttons that had your
   best rank move up to it after combat. Buttons kept on a lower rank on purpose stay put.
 - **New spells on your action bars**: a spell you didn't have goes on the first empty button of
@@ -46,10 +54,12 @@ uses that name and the `/fg` command.
 - **Upgrade arrows on bag items**, in the game's bags and in Bagnon.
 - **Learn button** on the tracker for the next talent in the plan.
 - **Optional automation** (off by default): fast loot, skipping the talk with flight masters,
-  vendors and trainers, and the modern client's interact key.
-- **Spawn dots** (with the QuestieDB addon enabled; Questie itself can stay off): a dot for
+  vendors, trainers and bankers, and the modern client's interact key.
+- **Hide the game's own quest icons** on the world map (off by default), so nothing shows twice.
+- **Spawn dots** (optional, with the QuestieDB addon; Questie itself can stay off): a dot for
   every spawn of the mobs, objects and item drops your open objectives need, a shaded area over
-  each group of them, and the nearest ones on the minimap. Click a dot for the arrow.
+  each group of them, and the nearest ones on the minimap. Click a dot for the arrow. Mob
+  tooltips can show drop chances too (off by default; mostly Classic numbers).
 - **Attunements and keys**: Onyxia's Lair for both factions, the Scholomance Skeleton Key,
   the City of Dalaran sewer key, the Shadowforge Key and the Seal of Ascension, step by step.
   Steps that fit your leveling (the Onyxia letters in the Burning Steppes, Skeletal Fragments
@@ -101,14 +111,16 @@ uses that name and the `/fg` command.
 - **Professions**: a leveling guide for each profession you have learned.
 - **Gold and extras**: gold-making tips, mounts, attunements and dungeon notes.
 - Optional quality-of-life settings (auto accept, auto turn-in, sell gray items,
-  auto repair). All are off by default; hold Shift to bypass them.
+  auto repair). All are off by default; hold Shift to bypass them. Auto accept leaves escort
+  quests to you, since they start as soon as you accept.
 - A resizable guide window with search on every tab, settings grouped by topic (also
   under Options > AddOns), key bindings, adjustable tracker and text size, a class-color
   or gold accent, and a colorblind-friendly palette.
 
 Coffey's Leveling Guide needs no other addons: the arrow, quest list and quest pins are its
-own. With QuestieDB enabled it reads spawn locations from it at runtime (through QuestieDB's
-public API; none of its data is copied into this addon) for spawn dots and exact mob tooltips.
+own. QuestieDB is optional: with it enabled, the guide reads spawn locations, quest turn-ins and
+drop chances from it at runtime (through QuestieDB's public API; none of its data is copied into
+this addon) for spawn dots, exact mob tooltips and the way to quests that aren't on the route.
 When Questie is installed it adds turn-in and pickup locations for quests that aren't on the
 guide's route; ForeverDungeonJournal adds dungeon notes. It never changes their
 settings or frames.
@@ -139,6 +151,7 @@ Cloning this repository straight into `AddOns/` works too.
 | `/cguide wp` | Point the arrow at the current objective |
 | `/way [zone] x y [note]` | Point the arrow anywhere (`/cguide way ...` if another addon owns `/way`); `/way clear` |
 | `/cguide list` | Show or hide the quest list |
+| `/cguide closest` | Closest objectives first, or back to the plan's order |
 | `/cguide pace` | Print quest XP left here, XP per hour and time to level |
 | `/cguide sync` | Re-read completed quests |
 | `/cguide reset` | Clear this character's guide progress (manual checkmarks and skips) |

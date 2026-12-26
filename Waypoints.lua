@@ -403,7 +403,7 @@ local function CurrentTarget()
   if not step then return nil end
   local plan, now = ns.NowRow(step)
   if plan and now then
-    return { id = step.id .. ":" .. now, title = ns.SubText(plan[now]), wp = ns.SubWaypoints(plan[now]) }
+    return { id = step.id .. ":" .. now, title = ns.SubText(plan[now]), wp = ns.RowWaypoints(step, plan, now) }
   end
   return step
 end
@@ -453,7 +453,11 @@ ns.On("Refresh", function()
   if W.Manual() and StaleManual() then W.Resume(); return end
   if not ns.db.autoWaypoint then return end
   local target = CurrentTarget()
-  if target and target.id ~= autoID then autoID = target.id; W.Set(target, false) end
+  if not target then return end
+  if target.id ~= autoID then autoID = target.id; W.Set(target, false); return end
+  -- The same objective, somewhere closer (closest first).
+  local a, b = shownStep and shownStep.wp and shownStep.wp[1], target.wp and target.wp[1]
+  if ns.db.closestFirst and not W.Manual() and a and b and (a[1] ~= b[1] or a[2] ~= b[2] or a[3] ~= b[3]) then W.Set(target, false) end
 end)
 
 ns.On("ResetPosition", function()

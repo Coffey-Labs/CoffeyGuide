@@ -29,6 +29,11 @@ local DEFAULTS = {
   newSpells = true, spellToast = true, trainerHelper = true, questPlates = true, townServices = true,
   turninXP = true, bagArrows = true, learnTalent = true,
   fastLoot = false, autoGossip = false, softInteract = false,
+  -- 3.9.0: the route drawn on the map, quests to do together, and by choice: closest first instead
+  -- of the plan's order, drop chances in mob tooltips, the game's own map quest icons off. Auto-accept
+  -- leaves escort quests to you.
+  routeLine = true, showTogether = true, closestFirst = false, dropChance = false, hideGamePOI = false,
+  escortAsk = true,
 }
 
 ns.player = {}
@@ -1079,6 +1084,7 @@ SlashCmdList.COFFEYGUIDE = function(msg)
     ns.char.pos = nil; ns.Fire("ResetPosition")
   elseif ns.Services and ns.Services.KINDS[msg == "repairs" and "repair" or msg == "innkeeper" and "inn" or msg] then
     ns.Services.Point(msg == "repairs" and "repair" or msg == "innkeeper" and "inn" or msg)
+  elseif msg == "closest" then ns.ToggleClosest()
   elseif msg == "talentdebug" then ns.TalentDebug()
   elseif msg == "welcome" then ns.Fire("ShowWelcome", true)
   elseif msg == "compact" then ns.Fire("ToggleCompact")
@@ -1097,7 +1103,7 @@ SlashCmdList.COFFEYGUIDE = function(msg)
     Print("Coffey's Leveling Guide is free. To support Coffey Labs: " .. ns.SUPPORT); ns.ShowLink(ns.SUPPORT)
   else
     Print("/cguide - show/hide tracker   /cguide guide | talents | spec | gear | prof | quests | gold | dungeons | settings")
-    Print("/cguide next | prev | check | compact | list | lock | unlock   /cguide wp - arrow to this objective   /cguide way x y [note]   /cguide pace   /cguide sync   /cguide welcome")
+    Print("/cguide next | prev | check | compact | list | lock | unlock | closest   /cguide wp - arrow to this objective   /cguide way x y [note]   /cguide pace   /cguide sync   /cguide welcome")
     Print("/cguide vendor | repair | inn | trainer | flight - arrow to the nearest one (needs QuestieDB)")
     Print("/cguide reset   /cguide resetpos   /cguide talentdebug   /cguide support")
   end

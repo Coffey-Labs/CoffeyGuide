@@ -527,6 +527,7 @@ local function OpenMenu(rebuild)
   head("Tracker")
   item(IsCompact() and "Full tracker" or "Compact tracker", function() ns.Fire("ToggleCompact") end)
   if ns.Theme.Ornate() then item("Theme: " .. ns.Theme.Label() .. "  |cff9a9a9a\194\187|r", page("theme")) end
+  item("Order: " .. (ns.db.closestFirst and "closest first" or "the plan's (best XP)"), function() ns.ToggleClosest() end)
   item(ns.QuestList.Wanted() and "Hide the quest list" or "Show the quest list", function() ns.Fire("ToggleQuestList") end)
   item(ns.db.lock and "Unlock (move the tracker, arrow, list)" or "Lock in place", function() ns.ToggleLock() end)
   item("Open the full guide", function() ns.Fire("OpenGuide") end)
@@ -563,8 +564,9 @@ local function ThenRow(i)
   r.box:SetSize(13, 13); r.box:SetPoint("TOPLEFT", 0, -2)
   r.box.tex = r.box:CreateTexture(nil, "ARTWORK"); r.box.tex:SetAllPoints()
   UI.Hover(r.box, 0.15)
+  -- r.step: the row's own step, when it isn't the one shown (a quest done in the same area).
   r.box:SetScript("OnClick", function()
-    local step = ns.route[ns.ViewIndex()]
+    local step = r.step or ns.route[ns.ViewIndex()]
     if step and r.s then ns.MarkSub(step, r.s, not ns.SubDone(step, r.s)) end
   end)
   UI.Tooltip(r.box, "Done?", "Click to mark this objective done or not done.")
@@ -573,13 +575,17 @@ local function ThenRow(i)
   r.text:SetWidth(W - 48)
   r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   r:SetScript("OnClick", function(self, button)
-    local step = ns.route[ns.ViewIndex()]
+    local step = self.step or ns.route[ns.ViewIndex()]
+    if self.wp and button ~= "RightButton" then
+      ns.Fire("SetWaypoints", { id = "ql:" .. self.quest, title = self.label, wp = { self.wp } }, true)
+      return
+    end
     if not step or not self.s then return end
     if button == "RightButton" then ns.MarkSub(step, self.s, not ns.SubDone(step, self.s))
     else ns.Fire("SetWaypoints", { id = step.id .. ":manual", title = step.title, wp = ns.SubWaypoints(self.s) }, true) end
   end)
   UI.Tooltip(r, function() return r.s and ns.SubText(r.s) or (r.label or "") end, function()
-    if not r.s then return {} end
+    if not r.s then return r.wp and { "Click: waypoint to this quest" } or {} end
     return { "Click: waypoint to this objective", "Checkbox or right-click: mark done / not done" }
   end)
   frame.trows[i] = r
@@ -721,6 +727,8 @@ local function Create()
 
   -- THEN.
   frame.thenLabel = UI.Text(frame, "GameFontNormalSmall")
+  frame.alsoLabel = UI.Text(frame, "GameFontNormalSmall")
+  frame.alsoLabel:SetText("|cff808080ALSO IN THIS AREA|r")
   frame.trows = {}
 
   BuildHeadsUp()
@@ -802,7 +810,7 @@ local ALL_BODY
 local PartyText
 local function HideAll()
   ALL_BODY = ALL_BODY or { frame.crest, frame.ring, frame.title, frame.band, frame.pace, frame.partyLine, frame.bar,
-    frame.rule, frame.banner, frame.now, frame.thenLabel, frame.heads, frame.sep, frame.after, frame.stepCount, frame.action }
+    frame.rule, frame.banner, frame.now, frame.alsoLabel, frame.thenLabel, frame.heads, frame.sep, frame.after, frame.stepCount, frame.action }
   for _, w in ipairs(ALL_BODY) do w:Hide() end
   for _, t in ipairs(frame.corners) do t:Hide() end
   for _, r in ipairs(frame.trows) do r:Hide() end
@@ -869,6 +877,11 @@ local function NowContent(step, idx, cur)
     local extra = HearthNote(s) or (s.act == "accept" and PartyNote(id) and (ns.C("info") .. PartyNote(id) .. ": ask them to share it|r"))
     if extra then c.sub = (c.sub and (c.sub .. "\n") or "") .. extra end
     c.label = TurninLabel(s, near)
+    -- Closest first put this ahead of the plan's next row: say so.
+    if not near and not c.label and ns.db.closestFirst and idx == cur then
+      local _, first = ns.PlanProgress(step)
+      if first and first ~= now then c.label = ns.C("cur") .. "NOW|r  |cff808080CLOSEST FIRST|r" end
+    end
     if near then
       c.sub = (s.npc and (s.npc .. ". ") or "") .. "You're passing by, so hand it in now instead of coming back."
     elseif ns.TurninReady(s) == false then
@@ -911,20 +924,21 @@ local function NowContent(step, idx, cur)
   return c
 end
 
--- The next rows after NOW that are open and available (THEN).
-local function ThenRows(step, c, max)
-  local out = {}
+-- The next rows after NOW that are open and available (THEN). together: quests listed above THEN.
+local function ThenRows(step, c, max, together)
+  local out, skip = {}, {}
   if not c.plan then return out end
-  local _, first, _, missed, waiting = ns.PlanProgress(step)
-  local i = c.near and first or (c.i + 1)
-  while i and i <= #c.plan and #out < max do
-    local s = c.plan[i]
-    if i ~= c.i and not ns.SubDone(step, s) and not (missed and missed[i]) and not (waiting and waiting[i]) then
-      out[#out + 1] = s
-    end
-    i = i + 1
+  for _, t in ipairs(together or {}) do
+    if t.step == step then for i, s in ipairs(c.plan) do if s == t.row then skip[i] = true end end end
   end
+  for _, i in ipairs(ns.UpNext(step, c.plan, c.i, c.near, max, skip)) do out[#out + 1] = c.plan[i] end
   return out
+end
+
+-- Quests in your log done where NOW is (Router.lua).
+local function TogetherRows(step, c, max)
+  if not (c.plan and c.s) or c.near then return {} end
+  return ns.Together(step, c.plan, c.i, max)
 end
 
 -- A quest that's ready in your log that the route won't bring you back to: its turn-in is at a
@@ -1015,7 +1029,10 @@ local function HeadsUp(step)
       local where = ns.DirectionText(rt.wp)
       local out = { (rt.npc and ("Turn it in at " .. rt.npc) or "Turn it in") .. (where and (", " .. where) or "") .. "." }
       if rt.step then out[#out + 1] = "The route handed it in at " .. (rt.step.title or "an earlier step") .. ", which is behind you." end
-      if not rt.step then out[#out + 1] = "It isn't on the guide's route; the location comes from Questie." end
+      if not rt.step then
+        out[#out + 1] = rt.listed and ("Part of " .. (rt.listed.title or "a class quest") .. ".")
+          or "It isn't on the guide's route; the location comes from Questie's database."
+      end
       out[#out + 1] = "Map sets the arrow. Right-click to stop reminding you about this quest."
       return out
     end
@@ -1275,20 +1292,43 @@ local function Refresh()
   if ns.QuestItemButton then ns.PerfCall("tracker: item button", ns.QuestItemButton, c.item, now, -8, 8) end
   y = y + nowH + 8
 
+  -- ALSO IN THIS AREA: quests to do along with NOW.
+  local used = 0
+  local also = ns.PerfCall("tracker: same area", TogetherRows, step, c, 3)
+  if #also > 0 then
+    frame.alsoLabel:ClearAllPoints(); frame.alsoLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
+    frame.alsoLabel:Show()
+    y = y + 15
+    for _, t in ipairs(also) do
+      used = used + 1
+      local r = ThenRow(used)
+      r.s, r.step, r.wp, r.quest, r.label = t.row, t.step, t.wp, t.id, t.title
+      -- Off the route there's nothing to tick: the quest log says when it's done.
+      r.box:Show(); r.box:EnableMouse(t.row ~= nil)
+      r.box.tex:SetTexture(t.row and UI.STATUS.todo or UI.STATUS.current)
+      r.text:SetText(Gold(t.title) .. (t.count and ("  |cffaaaaaa(" .. t.count .. ")|r") or ""))
+      r:ClearAllPoints(); r:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
+      r:SetHeight(math.max(16, r.text:GetStringHeight() + 4))
+      r:Show()
+      y = y + r:GetHeight() + 2
+    end
+    y = y + 6
+  end
+
   -- THEN.
-  local rows = ns.PerfCall("tracker: THEN rows", ThenRows, step, c, 2)
+  local rows = ns.PerfCall("tracker: THEN rows", ThenRows, step, c, 2, also)
   local checklist = (not c.s) and c.quests and #c.quests > 0 and c.quests or nil
   if #rows > 0 or checklist then
     frame.thenLabel:SetText("|cff808080" .. (c.near and "THEN, BACK ON THE PLAN" or "THEN") .. "|r")
     frame.thenLabel:ClearAllPoints(); frame.thenLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -y)
     frame.thenLabel:Show()
     y = y + 15
-    local n = 0
+    local n = used
     if #rows > 0 then
       for _, s in ipairs(rows) do
         n = n + 1
         local r = ThenRow(n)
-        r.s, r.label = s, nil
+        r.s, r.step, r.wp, r.quest, r.label = s, nil, nil, nil, nil
         r.box:Show(); r.box:EnableMouse(true)
         r.box.tex:SetTexture(UI.STATUS.todo)
         local head, sub = Split(s)
@@ -1304,11 +1344,11 @@ local function Refresh()
       end
     else
       for _, q in ipairs(checklist) do
-        if n >= 3 then break end
+        if n >= used + 3 then break end
         n = n + 1
         local name = type(q) == "table" and q[1] or q
         local r = ThenRow(n)
-        r.s, r.label = nil, name
+        r.s, r.step, r.wp, r.quest, r.label = nil, nil, nil, nil, name
         r.box:Show(); r.box:EnableMouse(false)
         if ns.IsQuestDone(q) then r.box.tex:SetTexture(UI.STATUS.done); r.text:SetText(ns.C("good") .. name .. "|r")
         elseif ns.IsQuestActive(q) then r.box.tex:SetTexture(UI.STATUS.current); r.text:SetText(name .. "  |cff808080(in your log)|r")
