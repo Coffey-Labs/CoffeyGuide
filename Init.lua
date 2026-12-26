@@ -120,6 +120,14 @@ end
 -- Strip "|c...|r" codes etc. for width-insensitive comparisons.
 function ns.Trim(s) return (s or ""):match("^%s*(.-)%s*$") end
 
+-- The game can hide what a unit is: its GUID or name is then a "secret" value. type() still says
+-- "string", but add-ons may not read it, compare it or use it as a table key. This gives the value
+-- when it's readable, else nil. Use it on what the game says about units before anything else.
+function ns.Plain(v)
+  if issecretvalue and issecretvalue(v) then return nil end
+  return v
+end
+
 -- Item and bag calls moved under C_Item / C_Container in newer clients (WoW Forever has no
 -- global GetItemInfo); use whichever the client has.
 function ns.ItemInfo(item)

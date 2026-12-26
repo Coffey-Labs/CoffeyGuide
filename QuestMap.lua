@@ -523,6 +523,7 @@ end
 -- The quests and objectives in your log a mob counts for: kill objectives by name, item
 -- objectives when the route's row for them names the mob in its place.
 function Q.MobLines(mobName)
+  mobName = ns.Plain(mobName)
   if not mobName then return nil end
   local mob = mobName:lower()
   local out
@@ -588,7 +589,7 @@ local function TooltipHas(tt, text)
   if not name then return false end
   for i = 2, tt:NumLines() or 0 do
     local fs = _G[name .. "TextLeft" .. i]
-    local t = fs and fs:GetText()
+    local t = ns.Plain(fs and fs:GetText())
     if t and t:find(text, 1, true) then return true end
   end
   return false
@@ -597,6 +598,7 @@ end
 local function OnUnitTooltip(tt)
   if not (ns.db and ns.db.mobTooltips and tt and tt.GetUnit) then return end
   local _, unit = tt:GetUnit()
+  unit = ns.Plain(unit)
   if not unit or (UnitIsPlayer and UnitIsPlayer(unit)) then return end
   local lines = Q.NpcLines(UnitGUID and UnitGUID(unit)) or Q.MobLines(UnitName(unit))
   if not lines then return end
@@ -621,6 +623,8 @@ local function OnUnitTooltip(tt)
   end
   if added then tt:Show() end
 end
+
+Q._tooltip = OnUnitTooltip -- for the test harness
 
 local function InstallTooltip()
   local done = false
