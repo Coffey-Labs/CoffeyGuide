@@ -620,6 +620,10 @@ local REMAPS = {
   h_silithus = { from = 1880285409, rows = { [51] = 56, [52] = 51, [53] = 52, [54] = 53, [55] = 54, [56] = 55 } },
   a_loch_redridge = { from = 27296045, rows = { [52] = 55, [53] = 52, [54] = 53, [55] = 54, [56] = 57, [57] = 56,
     [70] = 71, [71] = 70 } },
+  -- 3.9.2: Twisted Tools added, Blackthorne Blackout moved after the quests it needs.
+  h_mount_hyjal = { from = 831718364, rows = { [115] = 125, [116] = 115, [117] = 128, [118] = 117, [120] = 129,
+    [121] = 120, [122] = 126, [125] = 127, [126] = 121, [127] = 130, [128] = 131, [129] = 132, [130] = 133,
+    [131] = 134 } },
 }
 
 function ns.CheckPlanLayouts()

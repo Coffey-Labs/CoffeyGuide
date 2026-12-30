@@ -1923,6 +1923,65 @@ do
   print("maybe quests: " .. count)
 end
 
+---------------------------------------------------------------- 3.9.2: Blackthorne Blackout's prerequisites
+-- The Summit of Eternity quests come up in an order the game allows, and ticks saved before the
+-- rows moved stay with their rows.
+completed = {}; ns.completed = {}; wipe(ns.completedNames); questLog = {}; fire("QUEST_LOG_UPDATE")
+do
+  local hyjal
+  for _, st in ipairs(ns.route) do if st.id == "h_mount_hyjal" then hyjal = st end end
+  if hyjal then
+    local NEEDS = { [93407] = {}, [92533] = {}, [93127] = { 93407 }, [93422] = { 92533, 93127 } }
+    local savedPlan, savedSig, saved = ns.char.plan, ns.char.planSig, P.level
+    P.level = 60; ns.player.level = 60
+    ns.char.plan = { h_mount_hyjal = {} }
+    for _, s in ipairs(ns.PlanFor(hyjal)) do
+      if not (s.quest and NEEDS[s.quest[2]]) then ns.char.plan.h_mount_hyjal[s._i] = true end
+    end
+    local taken, turnedIn, inLog = 0, 0, {}
+    for _ = 1, 40 do
+      ns.Invalidate()
+      local plan, first = ns.PlanProgress(hyjal)
+      if not first then break end
+      local s = plan[first]; local id = s.quest[2]
+      if s.act == "accept" then
+        for _, need in ipairs(NEEDS[id]) do assert(completed[need], s.quest[1] .. " comes up before its giver offers it") end
+        inLog[id] = { s.quest[1], id }; taken = taken + 1
+      elseif s.act == "turnin" then
+        assert(inLog[id], "turned in without being taken: " .. s.quest[1])
+        inLog[id] = nil; completed[id] = true; QNAMES[id] = s.quest[1]; turnedIn = turnedIn + 1
+      else
+        assert(inLog[id], "worked on without being taken: " .. s.quest[1])
+        inLog[id][3] = true; ns.char.plan.h_mount_hyjal[s._i] = true
+      end
+      questLog = {}
+      for _, q in pairs(inLog) do questLog[#questLog + 1] = q end
+      if s.act == "turnin" then fire("QUEST_TURNED_IN", id) end
+      fire("QUEST_LOG_UPDATE")
+    end
+    assert(taken == 4 and turnedIn == 4, ("all four quests done: %d taken, %d turned in"):format(taken, turnedIn))
+
+    -- 3.9.1's layout: every saved row lands on the same quest row, none on top of another.
+    local old, rows = {}, ns.PLANS.h_mount_hyjal
+    for i = 1, 131 do old[i] = i end
+    ns.char.plan = { h_mount_hyjal = old }; ns.char.planSig = { h_mount_hyjal = 831718364 }
+    ns.CheckPlanLayouts()
+    local moved, seen, n = ns.char.plan.h_mount_hyjal, {}, 0
+    for _, was in pairs(moved) do assert(not seen[was], "two rows for one tick"); seen[was] = true; n = n + 1 end
+    assert(n == 131, "no tick lost: " .. n)
+    for i, s in ipairs(rows) do
+      assert((moved[i] == nil) == ((s.quest and s.quest[2]) == 92533), "only the new quest starts unticked: row " .. i)
+    end
+    local function at(act, id) for i, s in ipairs(rows) do if s.act == act and s.quest and s.quest[2] == id then return moved[i] end end end
+    assert(at("accept", 93127) == 115 and at("accept", 93422) == 117 and at("collect", 93422) == 120
+      and at("turnin", 92017) == 126 and at("turnin", 93422) == 127, "the moved rows keep their own ticks")
+
+    ns.char.plan, ns.char.planSig, P.level, ns.player.level = savedPlan, savedSig, saved, saved
+    completed = {}; ns.completed = {}; wipe(ns.completedNames); questLog = {}; fire("QUEST_LOG_UPDATE"); ns.Invalidate()
+    print("hyjal: quests come up in order, saved ticks move with their rows")
+  end
+end
+
 ---------------------------------------------------------------- 3.9.0
 completed = {}; ns.completed = {}; wipe(ns.completedNames); questLog = {}; fire("QUEST_LOG_UPDATE")
 do
