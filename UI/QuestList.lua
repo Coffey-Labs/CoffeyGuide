@@ -250,7 +250,7 @@ function L.Place()
     frame:SetScale(1)
     frame:SetClampedToScreen(false) -- near the screen's bottom it runs off rather than over the tracker
     frame:SetWidth(t:GetWidth())
-    frame:SetPoint("TOPLEFT", t, "BOTTOMLEFT", 0, -6)
+    frame:SetPoint("TOPLEFT", t, "BOTTOMLEFT", 0, -6 - UI.FrameReach(t, "bottom"))
   else
     frame:SetParent(UIParent)
     frame:SetScale(ns.db.scale or 1)
@@ -277,6 +277,8 @@ function L.Place()
   frame:SetFrameStrata("MEDIUM")
   Skin()
 end
+
+ns.On("TrackerEdge", function() if frame and Docked() then L.Place() end end)
 
 -- Drag it by any part while unlocked (it pops out of the tracker if docked).
 local lastDrag, moving = 0, false

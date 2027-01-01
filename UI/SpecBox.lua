@@ -51,7 +51,10 @@ local function Create()
   box:SetScript("OnDragStop", box.StopMovingOrSizing)
   box:Hide()
   tinsert(UISpecialFrames, "CoffeyGuideSpecBox") -- close with Escape
-  UI.CloseButton(box)
+  local close = UI.CloseButton(box)
+  UI.Frame(box, { u = 0.33, crest = 1, onChange = function(framed)
+    close:ClearAllPoints(); close:SetPoint("TOPRIGHT", framed and -11 or -5, framed and -10 or -5)
+  end })
 
   box.title = UI.Text(box, "GameFontNormalLarge"); box.title:SetPoint("TOPLEFT", 16, -14)
   box.hint = UI.Text(box, "GameFontHighlightSmall")

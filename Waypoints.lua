@@ -96,8 +96,12 @@ function W.Target() return targets[targetIndex] end
 -- It wears the tracker theme you picked (Automatic, the class look or a tree): the arrow's facets
 -- in the look's glow, rim in its metal, a gem in the middle. Facing the target, it shines and
 -- the halo pulses; turning away, it darkens toward the look's deep glow. The gold accent setting
--- turns it gold.
+-- turns it gold. With painted frames on, a talent tree has an arrow painted to match its frame
+-- instead (Art/Frames, drawn by tools/frames/arrows.py); it darkens and shines the same way.
 local arrow
+local SIZE, PAINTED_SIZE = 68, 84
+local HALO = 1.3 -- the painted arrow's halo texture is this much wider than the arrow
+local PAINTED_ART = "Interface\\AddOns\\" .. ADDON .. "\\Art\\Frames\\"
 local GOLD = { metal = { 0.78, 0.70, 0.52 }, metalHi = { 1, 0.95, 0.8 }, metalLo = { 0.35, 0.28, 0.15 },
                glow = { 1, 0.82, 0.1 }, glowDeep = { 0.5, 0.32, 0.04 }, gem = { 1, 0.9, 0.45 } }
 
@@ -106,6 +110,13 @@ local function Colors()
   local p, T = ns.player or {}, ns.Theme
   local look = T and T.Look and p.class and T.Look(p.class, (T.CurrentTab()), p.faction)
   return look and look.c or GOLD
+end
+
+-- The key of the tree whose painted arrow shows, or false for the plain one.
+local function PaintedKey()
+  if ns.db and ns.db.accentGold then return false end
+  local look = ns.Theme and ns.Theme.Framed and ns.player and ns.player.class and ns.Theme.Framed()
+  return look and look.key or false
 end
 
 local function Mix(a, b, f) return a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f end
@@ -124,6 +135,21 @@ local function Paint()
   arrow.gem:SetVertexColor(c.gem[1], c.gem[2], c.gem[3])
   arrow.ring:SetVertexColor(c.glow[1], c.glow[2], c.glow[3])
   arrow.label:SetTextColor(c.metalHi[1], c.metalHi[2], c.metalHi[3])
+  local key = PaintedKey()
+  if key == arrow.painted then return end
+  arrow.painted = key
+  for _, t in ipairs(arrow.spin) do t:Hide() end
+  arrow.spin = key and arrow.paintedLayers or arrow.plainLayers
+  if key then
+    arrow.art:SetTexture(PAINTED_ART .. key .. "_arrow", "CLAMP", "CLAMP", "TRILINEAR")
+    arrow.artShine:SetTexture(PAINTED_ART .. key .. "_arrow", "CLAMP", "CLAMP", "TRILINEAR")
+    arrow.halo:SetTexture(PAINTED_ART .. key .. "_arrowglow", "CLAMP", "CLAMP", "TRILINEAR")
+  end
+  for _, t in ipairs(arrow.spin) do t:SetShown(not arrow.ring:IsShown()) end
+  local size = key and PAINTED_SIZE or SIZE
+  arrow:SetSize(size + 8, size + 30)
+  arrow.ring:SetSize(size, size)
+  arrow.label:ClearAllPoints(); arrow.label:SetPoint("TOP", 0, -size)
 end
 W.Paint = Paint
 W.Colors = Colors
@@ -149,8 +175,10 @@ function W.Place()
     local roomLeft = (t:GetLeft() or 0) * ratio
     local roomRight = (UIParent:GetWidth() or 0) - (t:GetRight() or 0) * ratio
     -- (The label is wider than the arrow: leave room so it doesn't run onto the tracker.)
-    if roomLeft >= roomRight then arrow:SetPoint("TOPRIGHT", t, "TOPLEFT", -20, -8)
-    else arrow:SetPoint("TOPLEFT", t, "TOPRIGHT", 20, -8) end
+    -- A painted frame reaches past the tracker's edge.
+    local gap = 20 + (ns.UI.FrameReach and ns.UI.FrameReach(t) or 0)
+    if roomLeft >= roomRight then arrow:SetPoint("TOPRIGHT", t, "TOPLEFT", -gap, -8)
+    else arrow:SetPoint("TOPLEFT", t, "TOPRIGHT", gap, -8) end
   else
     arrow:SetParent(UIParent)
     arrow:SetScale(ns.db.scale or 1)
@@ -172,6 +200,8 @@ local function HookTracker()
   t:HookScript("OnDragStop", W.Place)
 end
 
+ns.On("TrackerEdge", function() if arrow and Docked() then W.Place() end end)
+
 local function Undock(self)
   local s, cx, cy = self:GetEffectiveScale(), self:GetCenter()
   ns.db.arrowDock = false
@@ -184,7 +214,7 @@ end
 
 local function CreateArrow()
   arrow = CreateFrame("Button", "CoffeyGuideArrow", UIParent)
-  arrow:SetSize(76, 98)
+  arrow:SetSize(SIZE + 8, SIZE + 30)
   arrow:SetMovable(true); arrow:EnableMouse(true); arrow:RegisterForDrag("LeftButton")
   arrow:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   arrow:SetClampedToScreen(true)
@@ -198,12 +228,11 @@ local function CreateArrow()
     local p, _, rp, x, y = self:GetPoint(); ns.db.arrowPos = { p, rp, x, y }
   end)
 
-  local SIZE = 68
   local function Layer(file, layer, sub, size)
     local t = arrow:CreateTexture(nil, layer, nil, sub)
     t:SetSize(size or SIZE, size or SIZE)
     t:SetPoint("TOP", 0, -2)
-    t:SetTexture(ART .. file)
+    if file then t:SetTexture(ART .. file) end
     return t
   end
   arrow.glow = Layer("arrow_glow", "BACKGROUND", 0)
@@ -215,11 +244,21 @@ local function CreateArrow()
   arrow.ring = Layer("arrow_ring", "ARTWORK", 2)
   arrow.ring:SetBlendMode("ADD")
   arrow.ring:Hide()
-  arrow.spin = { arrow.glow, arrow.body, arrow.rim, arrow.gem, arrow.shine }
+  arrow.plainLayers = { arrow.glow, arrow.body, arrow.rim, arrow.gem, arrow.shine }
+  -- The painted arrow: a halo in its outline, the art, and the art again as added light.
+  arrow.halo = Layer(nil, "BACKGROUND", 1, PAINTED_SIZE * HALO)
+  arrow.halo:SetBlendMode("ADD")
+  arrow.art = Layer(nil, "ARTWORK", 0, PAINTED_SIZE)
+  arrow.halo:ClearAllPoints(); arrow.halo:SetPoint("CENTER", arrow.art)
+  arrow.artShine = Layer(nil, "ARTWORK", 1, PAINTED_SIZE)
+  arrow.artShine:SetBlendMode("ADD")
+  arrow.paintedLayers = { arrow.halo, arrow.art, arrow.artShine }
+  for _, t in ipairs(arrow.paintedLayers) do t:Hide() end
+  arrow.spin, arrow.painted = arrow.plainLayers, false -- what's in use; Paint picks
 
   arrow.label = arrow:CreateFontString(nil, "OVERLAY")
   arrow.label:SetFontObject(ns.UI and ns.UI.Font("GameFontNormalSmall") or "GameFontNormalSmall")
-  arrow.label:SetPoint("TOP", arrow.body, "BOTTOM", 0, 2)
+  arrow.label:SetPoint("TOP", 0, -SIZE)
   arrow.label:SetWidth(110); arrow.label:SetWordWrap(false)
   arrow.dist = arrow:CreateFontString(nil, "OVERLAY")
   arrow.dist:SetFontObject(ns.UI and ns.UI.Font("GameFontHighlightSmall") or "GameFontHighlightSmall")
@@ -282,7 +321,11 @@ local function CreateArrow()
     if not (angle and facing) then
       -- Another continent, or no position (an instance): a dim arrow and where it is.
       ShowArrow(true); Spin(0)
-      self.body:SetVertexColor(Mix(c.metalLo, c.metal, 0.4)); self.glow:SetAlpha(0)
+      if self.painted then
+        self.art:SetVertexColor(0.45, 0.45, 0.45); self.artShine:SetAlpha(0); self.halo:SetAlpha(0)
+      else
+        self.body:SetVertexColor(Mix(c.metalLo, c.metal, 0.4)); self.glow:SetAlpha(0)
+      end
       if t.zoneName == nil then t.zoneName = MapName(t.map) or false end
       Texts(label, tx and t.zoneName and ("in " .. t.zoneName) or "")
       lastDist = nil
@@ -307,14 +350,22 @@ local function CreateArrow()
     -- How squarely you face it: 1 straight ahead, 0 straight behind.
     local delta = math.abs(((rot + math.pi) % (2 * math.pi)) - math.pi)
     local f = 1 - delta / math.pi
-    self.body:SetVertexColor(Mix(c.glowDeep, c.glow, f * f))
     local halo = f > 0.92 and 0.9 or (0.1 + 0.6 * f ^ 4)
     if f > 0.92 and ns.db.motion ~= "off" then
       halo = halo * (ns.db.motion == "calm" and 0.9 or (0.75 + 0.25 * math.sin(clock * 4)))
     end
-    self.glow:SetVertexColor(c.glow[1], c.glow[2], c.glow[3])
-    self.glow:SetAlpha(halo)
-    self.shine:SetAlpha(0.4 + 0.6 * f)
+    if self.painted then
+      local light = 0.5 + 0.5 * f * f
+      self.art:SetVertexColor(light, light, light)
+      self.artShine:SetAlpha(0.3 * math.max(0, (f - 0.7) / 0.3))
+      self.halo:SetVertexColor(c.glow[1], c.glow[2], c.glow[3])
+      self.halo:SetAlpha(halo)
+    else
+      self.body:SetVertexColor(Mix(c.glowDeep, c.glow, f * f))
+      self.glow:SetVertexColor(c.glow[1], c.glow[2], c.glow[3])
+      self.glow:SetAlpha(halo)
+      self.shine:SetAlpha(0.4 + 0.6 * f)
+    end
     -- ETA from how fast the distance is shrinking.
     if speedFor ~= t then speedFor, speed, lastDist = t, nil, nil end
     if lastDist and lastT then
@@ -448,7 +499,8 @@ end
 -- until then, until you reach it, or until its quest moves on.
 ns.On("Refresh", function()
   HookTracker()
-  if arrow and arrow.colors ~= Colors() then Paint() end -- a talent point can change the look
+  -- A talent point can change the look.
+  if arrow and (arrow.colors ~= Colors() or arrow.painted ~= PaintedKey()) then Paint() end
   if arrow and arrow:GetParent() ~= (Docked() or UIParent) then W.Place() end
   if W.Manual() and StaleManual() then W.Resume(); return end
   if not ns.db.autoWaypoint then return end

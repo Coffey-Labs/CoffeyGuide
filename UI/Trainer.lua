@@ -150,8 +150,10 @@ local function Names(list, max)
   return out
 end
 
+local Place
 local function CreatePanel()
   panel = UI.Panel("CoffeyGuideTrainer", UIParent, 230, 132)
+  UI.Frame(panel, { u = 0.2, onChange = function() Place() end })
   panel:SetFrameStrata("HIGH")
   panel.title = UI.Text(panel, "GameFontNormal")
   panel.title:SetPoint("TOPLEFT", 10, -9)
@@ -188,10 +190,10 @@ local function CreatePanel()
   panel:Hide()
 end
 
-local function Place()
+Place = function()
   panel:ClearAllPoints()
   local f = ClassTrainerFrame
-  if f and f.IsShown and f:IsShown() then panel:SetPoint("TOPLEFT", f, "TOPRIGHT", 4, -10)
+  if f and f.IsShown and f:IsShown() then panel:SetPoint("TOPLEFT", f, "TOPRIGHT", 4 + UI.FrameReach(panel), -10)
   else panel:SetPoint("RIGHT", UIParent, "RIGHT", -40, 80) end
 end
 
