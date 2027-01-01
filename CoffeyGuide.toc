@@ -26,6 +26,7 @@ Data\classquests.lua
 Data\extras.lua
 Data\talents_1.lua
 Data\talents_2.lua
+Data\talenttrees.lua
 Data\specguides.lua
 Data\gear_1.lua
 Data\gear_2.lua

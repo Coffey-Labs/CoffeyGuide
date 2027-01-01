@@ -150,7 +150,7 @@ function ns.PruneData()
   -- Quest plans of steps this character can't get (other races' starting zones, the other side).
   for id in pairs(ns.PLANS) do if not keepIDs[id] then ns.PLANS[id] = nil end end
   -- Class data: talent builds, trainer spells, spec guides, gear lists, stat weights.
-  for _, t in ipairs({ ns.BUILDS, ns.SPELLS, ns.SPECGUIDES, ns.GEAR, ns.WEIGHTS }) do KeepOnly(t, p.class) end
+  for _, t in ipairs({ ns.BUILDS, ns.SPELLS, ns.SPECGUIDES, ns.GEAR, ns.WEIGHTS, ns.TALENT_TREES }) do KeepOnly(t, p.class) end
   -- Tracker art for other classes.
   if ns.THEME_LOOKS then
     local looks = {}
@@ -576,9 +576,49 @@ end
 
 ns.talentSource = nil
 
+-- WoW Forever's trait API lists a class's talents without their trees, and the only tree the client
+-- names is the class itself, with 0 points however many are spent ("Mage", 0). Data/talenttrees.lua
+-- knows each talent's tree, so the trees and the points in them come from the ranks. False when no
+-- name matches (a client in another language): what the client said stays.
+local function TreesFromRanks(T)
+  local trees = ns.TALENT_TREES and ns.TALENT_TREES[ns.player.class]
+  local treeOf, matched = {}, false
+  for i, tree in ipairs(trees or {}) do
+    for _, name in ipairs(tree) do
+      treeOf[name] = i
+      matched = matched or T.byName[name] ~= nil
+    end
+  end
+  if not matched then return false end
+  wipe(T.tabs); T.total = 0
+  for i, tree in ipairs(trees) do T.tabs[i] = { name = tree.name, points = 0 } end
+  for name, info in pairs(T.byName) do
+    local tab = T.tabs[treeOf[name]]
+    T.total = T.total + (info.rank or 0)
+    if tab then
+      info.tab, info.tabName = treeOf[name], tab.name
+      tab.points = tab.points + (info.rank or 0)
+    else
+      T.unplaced = T.unplaced or {}
+      T.unplaced[#T.unplaced + 1] = name
+    end
+  end
+  return true
+end
+
+-- Tell the gear advisor when the spec it scores for has changed (a respec, talents read late, a pick
+-- in Settings). Not for the first answer after login.
+local lastSpec
+local function CheckSpec()
+  if not ns.char then return end
+  local spec, before = ns.ActiveSpec(), lastSpec
+  lastSpec = spec
+  if before and spec ~= before then ns.Fire("SpecChanged", spec) end
+end
+
 function ns.ScanTalents()
   local T = ns.talents
-  wipe(T.byName); wipe(T.tabs); T.total = 0
+  wipe(T.byName); wipe(T.tabs); T.total, T.unplaced = 0, nil
   ns.talentSource = nil
   local numTabs, group = NumTabs(), TalentGroup()
   local pointsKnown = false
@@ -592,6 +632,7 @@ function ns.ScanTalents()
   ScanByIndex(T, numTabs, group)
   if not next(T.byName) then ScanByTier(T, numTabs, group) end
   if not next(T.byName) then ScanByTraits(T) end
+  if ns.talentSource == "C_Traits" and TreesFromRanks(T) then pointsKnown = true end
   -- No per-tree totals from the client: add up the ranks instead.
   if not pointsKnown then
     T.total = 0
@@ -603,6 +644,7 @@ function ns.ScanTalents()
   end
   T.scannedAt = GetTime and GetTime() or 0
   if ns.char then ns.char.talentDiag = ns.TalentDiag(numTabs, group) end
+  CheckSpec()
 end
 
 -- Short record of what the client returned, kept in saved variables for troubleshooting.
@@ -623,6 +665,7 @@ function ns.TalentDiag(numTabs, group)
   for t, tab in ipairs(T.tabs) do tabs[t] = tostring(tab.name) .. ":" .. tostring(tab.points) end
   local d = { level = ns.player and ns.player.level, found = n, spent = T.total, source = ns.talentSource,
               numTabs = numTabs, group = group, tabs = table.concat(tabs, " | "),
+              unplaced = T.unplaced and table.concat(T.unplaced, ", ") or nil,
               CSI = CSI and Keys(CSI), C_ClassTalents = C_ClassTalents and Keys(C_ClassTalents) or nil,
               C_Traits = C_Traits and Keys(C_Traits) or nil }
   if n == 0 and CSI and CSI.GetTalentInfo then
@@ -658,6 +701,11 @@ function ns.TalentDebug()
     tostring(GetTalentInfo ~= nil), tostring(C_SpecializationInfo ~= nil and C_SpecializationInfo.GetTalentInfo ~= nil),
     tostring(GetNumTalents ~= nil), tostring(GetNumTalentTabs ~= nil)))
   for t, tab in ipairs(ns.talents.tabs) do ns.Print(("tab %d: %s (%d points)"):format(t, tostring(tab.name), tab.points)) end
+  if ns.talents.unplaced then ns.Print("not in a known tree: " .. table.concat(ns.talents.unplaced, ", ")) end
+  do
+    local spec, from = ns.ActiveSpec()
+    ns.Print(("gear advice for: %s (from %s)"):format(tostring(spec), tostring(from)))
+  end
   if GetTalentInfo then
     local ok, a, b, c, d, e, f = pcall(GetTalentInfo, 1, 1)
     ns.Print("GetTalentInfo(1,1) -> " .. (ok and table.concat({ tostring(a), tostring(b), tostring(c), tostring(d), tostring(e), tostring(f) }, ", ") or ("error: " .. tostring(a))))
@@ -679,6 +727,26 @@ end
 
 function ns.GetBuilds() return ns.BUILDS[ns.player.class] or {} end
 
+-- How many of the player's spent points a build plans for by this level. Around a mid-way respec the
+-- plan is two different sets of talents, and you may not have done the respec yet: the better fit counts.
+local function BuildFit(b, level)
+  local function fit(from, to, planned)
+    for L = from, to do
+      local p = b.talents and b.talents[L]
+      if p then planned[p[1]] = math.max(planned[p[1]] or 0, p[2]) end
+    end
+    local score = 0
+    for name, info in pairs(ns.talents.byName) do
+      if info.rank > 0 then score = score + math.min(info.rank, planned[name] or 0) end
+    end
+    return score
+  end
+  if not (b.respecAt and level >= b.respecAt) then return fit(10, level, {}) end
+  local after = {}
+  for name, rank in pairs(b.respec or {}) do after[name] = rank end
+  return math.max(fit(10, b.respecAt - 1, {}), fit(b.respecAt, level, after))
+end
+
 function ns.GetActiveBuild()
   local builds = ns.GetBuilds()
   if #builds == 0 then return nil, false end
@@ -693,30 +761,40 @@ function ns.GetActiveBuild()
   local level = math.min(ns.player.level or 1, 60)
   local best, bestScore = fallback, -1
   for _, b in ipairs(builds) do
-    local planned = {}
-    for L = 10, level do
-      local p = b.talents and b.talents[L]
-      if p then planned[p[1]] = math.max(planned[p[1]] or 0, p[2]) end
-    end
-    local score = 0
-    for name, info in pairs(ns.talents.byName) do
-      if info.rank > 0 then score = score + math.min(info.rank, planned[name] or 0) end
-    end
+    local score = BuildFit(b, level)
     if score > bestScore or (score == bestScore and b == fallback) then best, bestScore = b, score end
   end
   return best, true
 end
 
--- The spec the player is effectively playing (tab name) for spec guides / gear.
+-- The spec the player is effectively playing (tab name) for spec guides / gear, and what says so:
+-- "pick" (Settings), "talents" (the tree with the most points) or "plan" (no points yet).
 function ns.ActiveSpec()
-  if ns.char.spec then return ns.char.spec end
+  if ns.char.spec then return ns.char.spec, "pick" end
   local bestTab, bestPts = nil, 0
   for _, tab in ipairs(ns.talents.tabs) do
     if tab.points > bestPts then bestTab, bestPts = tab.name, tab.points end
   end
-  if bestTab then return bestTab end
+  if bestTab then return bestTab, "talents" end
   local b = ns.GetActiveBuild()
-  return b and b.tree
+  return b and b.tree, "plan"
+end
+
+-- Pick the spec for this character by hand, or nil to follow the talents.
+function ns.PickSpec(name)
+  ns.char.spec = name
+  CheckSpec()
+  ns.Fire("SettingsChanged")
+end
+
+-- The choices for the setting: automatic, then the class's trees.
+function ns.SpecOptions()
+  local opts = { { label = "Automatic", value = "auto",
+    tip = "The talent tree you've put the most points in. Before your first point, your talent plan's tree." } }
+  for _, tree in ipairs(ns.TALENT_TREES and ns.TALENT_TREES[ns.player.class] or {}) do
+    opts[#opts + 1] = { label = tree.name, value = tree.name }
+  end
+  return opts
 end
 
 -- Find the key in `tbl` that matches a talent tab name, tolerating Forever renames

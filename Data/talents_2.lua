@@ -11,6 +11,10 @@ ns.BUILDS.MAGE = {
   -- Source plan respecs at 40; the [40] entry names the capstone, the comment lists the full respec.
   -- Levels 43-60 then refill Arcane from rank 1.
   { key = "arcane_frost", respecAt = 40,
+    -- The 31 points placed at the respec (the [40] comment): tells this plan from Frost AoE after 40.
+    respec = { ["Improved Frostbolt"] = 5, ["Precision"] = 2, ["Ice Shards"] = 5, ["Frost Channeling"] = 3,
+      ["Ice Lance"] = 1, ["Ice Block"] = 1, ["Shatter"] = 3, ["Improved Cone of Cold"] = 3, ["Cold Snap"] = 1,
+      ["Fingers of Frost"] = 2, ["Winter's Chill"] = 4, ["Ice Barrier"] = 1 },
     name = "Arcane to Frost",
     tree = "Frost",
     role = "Solo leveling",
