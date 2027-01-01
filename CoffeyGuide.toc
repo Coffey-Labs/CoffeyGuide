@@ -47,6 +47,7 @@ Data\attunements.lua
 Data\questinfo.lua
 
 Core.lua
+Specs.lua
 Plans.lua
 Attunements.lua
 Detect.lua
@@ -74,4 +75,5 @@ UI\Trainer.lua
 UI\XPBar.lua
 UI\Guide.lua
 UI\Extras.lua
+UI\SpecBox.lua
 UI\Welcome.lua
