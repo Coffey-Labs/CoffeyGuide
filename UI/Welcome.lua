@@ -23,7 +23,10 @@ local function Create()
   panel:Hide()
   tinsert(UISpecialFrames, "CoffeyGuideWelcome")
 
-  UI.CloseButton(panel)
+  local close = UI.CloseButton(panel)
+  UI.Frame(panel, { u = 0.33, crest = 1, onChange = function(framed)
+    close:ClearAllPoints(); close:SetPoint("TOPRIGHT", framed and -11 or -5, framed and -10 or -5)
+  end })
   UI.FadeIn(panel, 12)
 
   panel.classIcon = panel:CreateTexture(nil, "ARTWORK")

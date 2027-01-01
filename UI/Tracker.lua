@@ -225,14 +225,19 @@ local function Pulse(region, low, period)
   return g
 end
 
--- Let the screen clamp take in the top ornament. Only touch it when it changes: setting it on
--- every refresh re-clamps the frame and cancels a drag in progress.
-local clampTop = 0
-local function ClampTop(px)
-  if px == clampTop then return end
-  clampTop = px
-  frame:SetClampRectInsets(0, 0, px, 0)
+-- Let the screen clamp take in what sticks out of the panel: the top ornament, or a painted frame
+-- all round. Only touch it when it changes: setting it on every refresh re-clamps the frame and
+-- cancels a drag in progress. What's docked to the tracker moves with its edge.
+local edge = "0:0:0"
+local function Edge(top, side, bottom)
+  local key = top .. ":" .. side .. ":" .. bottom
+  if key == edge then return end
+  edge = key
+  frame:SetClampRectInsets(-side, side, top, -bottom)
+  ns.Fire("TrackerEdge")
 end
+-- The painted frame's edge (nothing when it's off).
+local function FrameEdge() Edge(UI.FrameReach(frame, "top"), UI.FrameReach(frame), UI.FrameReach(frame, "bottom")) end
 
 local function BuildOrnate()
   orn = { corners = {}, parts = {} }
@@ -394,22 +399,43 @@ local function HideOrnate(all)
     orn.halo:Hide(); orn.haloPulse:Stop()
     StopParticles()
     orn.pulse:SetShown(false); orn.pulse:Stop()
-    ClampTop(0)
+    frame.cgFrame:Paint() -- back to the plain panel when the style is off
+    FrameEdge()
   end
 end
 
--- Dress the panel in `look`. compact: corners and crest only.
+-- The halo pulses behind the top ornament, or wider behind a painted frame's crest.
+local haloFramed
+local function PlaceHalo(framed)
+  if haloFramed == framed then return end
+  haloFramed = framed
+  orn.halo:ClearAllPoints()
+  if framed then
+    orn.halo:SetDrawLayer("BORDER", 1)
+    orn.halo:SetSize(170, 110); orn.halo:SetPoint("CENTER", frame, "TOP", 0, 16)
+  else
+    orn.halo:SetDrawLayer("OVERLAY", 2)
+    orn.halo:SetSize(46, 46); orn.halo:SetPoint("CENTER", orn.plate, "TOP", 0, -24)
+  end
+end
+
+-- Dress the panel in `look`: its painted frame (UI/Frames.lua) when it has one, else the small
+-- corners and top ornament. compact: no crest or top ornament.
 local function PaintOrnate(look, compact)
   local c = look.c
-  frame:SetBackdropColor(c.base1[1], c.base1[2], c.base1[3], ns.db.bgAlpha or 0.9)
-  frame:SetBackdropBorderColor(c.metal[1], c.metal[2], c.metal[3], 0.55)
-  local size = compact and 30 or 48
-  local off = compact and 3 or 5
-  for i, spot in ipairs(CORNERS) do
-    local t = orn.corners[i]
-    t:SetTexture(look.corner); t:SetSize(size, size)
-    t:ClearAllPoints(); t:SetPoint(spot[1], frame, spot[1], spot[2] * off, spot[3] * off)
-    t:Show()
+  frame.cgFrame:Resize(compact and 0.22 or 0.28, not compact and 1 or nil)
+  local framed = frame.cgFrame:Paint() ~= nil
+  if not framed then
+    frame:SetBackdropColor(c.base1[1], c.base1[2], c.base1[3], ns.db.bgAlpha or 0.9)
+    frame:SetBackdropBorderColor(c.metal[1], c.metal[2], c.metal[3], 0.55)
+    local size = compact and 30 or 48
+    local off = compact and 3 or 5
+    for i, spot in ipairs(CORNERS) do
+      local t = orn.corners[i]
+      t:SetTexture(look.corner); t:SetSize(size, size)
+      t:ClearAllPoints(); t:SetPoint(spot[1], frame, spot[1], spot[2] * off, spot[3] * off)
+      t:Show()
+    end
   end
   orn.glow:Paint(c.glow, compact and 0.12 or 0.2); orn.glow:SetShown(true)
   local motion = Theme.Motion()
@@ -417,12 +443,16 @@ local function PaintOrnate(look, compact)
     orn.halo:Hide(); orn.haloPulse:Stop()
     StopParticles()
     orn.pulse:SetShown(false); orn.pulse:Stop()
-    ClampTop(0)
+    FrameEdge()
     return
   end
   -- Keep the top ornament on screen when the tracker is dragged to the top edge.
-  ClampTop(24)
-  orn.plate:SetTexture(look.plate); orn.plate:Show()
+  if framed then FrameEdge()
+  else
+    Edge(24, 0, 0)
+    orn.plate:SetTexture(look.plate); orn.plate:Show()
+  end
+  PlaceHalo(framed)
   orn.halo:SetVertexColor(c.glow[1], c.glow[2], c.glow[3], 1); orn.halo:Show()
   if motion == "off" then orn.haloPulse:Stop(); orn.halo:SetAlpha(0.6)
   else
@@ -675,6 +705,7 @@ local function Create()
   frame:HookScript("OnShow", function() if ns.QueueRefresh then ns.QueueRefresh() end end)
   frame:SetScale(ns.db.scale or 1)
   UI.Style(frame, ns.db.bgAlpha)
+  UI.Frame(frame, { u = 0.28, crest = 1, alpha = function() return ns.db.bgAlpha or 0.9 end })
   ApplyPos()
 
   BuildFlair()
@@ -1114,7 +1145,7 @@ local function RefreshCompact(step, idx, cur, c, zf, banner, look)
   frame.bar:Show()
   frame:SetHeight(math.max(y, 34) + 8)
   -- The item button sits just outside the compact tracker's right edge.
-  if ns.QuestItemButton then ns.QuestItemButton(c.item, frame, 34, 2) end
+  if ns.QuestItemButton then ns.QuestItemButton(c.item, frame, 34 + UI.FrameReach(frame), 2) end
 end
 
 local function Refresh()

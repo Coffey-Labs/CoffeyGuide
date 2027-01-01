@@ -82,6 +82,7 @@ local function CreateToast()
   else toast:SetPoint("TOP", UIParent, "TOP", 0, -180) end
   toast:SetFrameStrata("DIALOG")
   toast:Hide()
+  UI.Frame(toast, { u = 0.25, crest = 0.9 })
   UI.FadeIn(toast, 16)
   toast.title = UI.Text(toast, "GameFontNormalHuge")
   toast.title:SetPoint("TOP", 0, -12); toast.title:SetJustifyH("CENTER"); toast.title:SetWidth(340)

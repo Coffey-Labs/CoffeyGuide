@@ -78,6 +78,7 @@ function UI.Restyle()
   local r, g, b = UI.Accent()
   for _, t in ipairs(accented) do t:SetColorTexture(r, g, b, t.cgAlpha or 1) end
   for _, w in ipairs(painted) do if w.Paint then w:Paint() end end
+  if UI.PaintFrames then UI.PaintFrames() end
 end
 
 local function Flat(f, bg, border)
@@ -97,6 +98,7 @@ function UI.Style(f, alpha)
   sh:SetFrameLevel(math.max(0, (f:GetFrameLevel() or 1) - 1))
   sh:SetBackdrop({ edgeFile = FLAT, edgeSize = 3 })
   sh:SetBackdropBorderColor(0, 0, 0, 0.35)
+  f.cgShadow = sh
   -- A faint sheen across the top, and the accent stripe.
   local sheen = f:CreateTexture(nil, "BORDER")
   sheen:SetTexture(FLAT)
@@ -633,6 +635,7 @@ local linkBox
 function ns.ShowLink(url)
   if not linkBox then
     linkBox = UI.Panel("CoffeyGuideLinkPopup", UIParent, 340, 74)
+    UI.Frame(linkBox, { u = 0.2 })
     linkBox:SetPoint("CENTER", 0, 120)
     linkBox:SetFrameStrata("FULLSCREEN_DIALOG")
     local t = UI.Text(linkBox, "GameFontNormal")

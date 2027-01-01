@@ -67,6 +67,7 @@ QoL.lua
 UI\Widgets.lua
 UI\ThemeData.lua
 UI\Themes.lua
+UI\Frames.lua
 UI\Tracker.lua
 UI\QuestList.lua
 UI\ItemButton.lua

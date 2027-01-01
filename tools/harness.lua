@@ -10,6 +10,7 @@ local function mock(name)
   local creators = { CreateTexture = 1, CreateFontString = 1, CreateAnimationGroup = 1, CreateAnimation = 1,
                      GetFontString = 1 }
   return setmetatable(o, { __index = function(t, k)
+    if type(k) == "string" and k:find("^cg%u") then return nil end -- the addon's own fields start unset
     if creators[k] then return function() return mock(k) end end
     if k == "GetStringHeight" then return function() return 12 end end
     if k == "GetStringWidth" then return function() return 40 end end
@@ -720,6 +721,16 @@ if target then
   ns.db.compact = true; ns.Fire("Refresh"); ns.db.trackerStyle = "plain"; ns.db.compact = false; ns.Fire("Refresh")
   ns.db.trackerStyle = "simple"; ns.Fire("Refresh"); ns.db.compact = true; ns.Fire("Refresh"); ns.db.compact = false
   ns.db.trackerStyle = "ornate"; ns.db.motion = "calm"; ns.Fire("Refresh"); ns.db.motion = "off"; ns.Fire("Refresh"); ns.db.motion = "full"; ns.Fire("Refresh")
+  -- Painted frames: a talent tree's look wears one, in both layouts; the setting takes it off.
+  local trackerWas, UIx = ns.char.theme, ns.UI
+  local function reach() return UIx.FrameReach(_G.CoffeyGuideTracker) end
+  ns.Theme.Pick(1); assert(reach() > 0, "a tree's look: the tracker wears its frame")
+  assert(_G.CoffeyGuideWindow.cgFrame.look, "and so does the guide's window")
+  ns.db.compact = true; ns.Fire("SettingsChanged"); assert(reach() > 0 and UIx.FrameReach(_G.CoffeyGuideTracker, "top") == reach(), "compact: no crest")
+  ns.db.compact = false; ns.db.paintedFrames = false; ns.Fire("SettingsChanged")
+  assert(reach() == 0 and not _G.CoffeyGuideWindow.cgFrame.look, "switched off: the thin edge is back")
+  ns.db.paintedFrames = true; ns.Theme.Pick(0); assert(reach() == 0, "the class look has no painted frame")
+  ns.char.theme = trackerWas; ns.Fire("SettingsChanged")
   ns.Fire("ShowWelcome", true)
   C_Map = nil
 else
@@ -1375,6 +1386,28 @@ assert(arrowF, "the guide's own arrow exists")
 local look = ns.Theme.Look(P.class, (ns.Theme.CurrentTab()), P.faction)
 assert(look and ns.Waypoints.Colors() == look.c, "the arrow wears the tracker theme's colors")
 ns.db.accentGold = true; assert(ns.Waypoints.Colors() ~= look.c, "gold accent: a gold arrow"); ns.db.accentGold = false
+-- A talent tree has a painted arrow; the class look, thin frames, a simpler tracker and the gold
+-- accent keep the plain one. Only one of the two ever shows.
+do
+  local themeWas, styleWas = ns.char.theme, ns.db.trackerStyle
+  local function shows(want, why)
+    local art, body = arrowF.art:IsShown() and true or false, arrowF.body:IsShown() and true or false
+    assert((arrowF.painted ~= false) == want and art == want and body == not want, why)
+    assert(arrowF.halo:IsShown() == arrowF.art:IsShown() and arrowF.glow:IsShown() == arrowF.body:IsShown(), why .. " (halo)")
+  end
+  ns.db.trackerStyle = "ornate"; arrowF.ring:Hide()
+  ns.Theme.Pick(2); shows(true, "a tree's look: its painted arrow")
+  assert(arrowF.painted == ns.Theme.Current().key, "the arrow is that tree's")
+  if ns.Waypoints.Target() then arrowF._scripts.OnUpdate(arrowF, 0.05); arrowF.ring:Hide() end
+  ns.db.accentGold = true; ns.Fire("SettingsChanged"); shows(false, "gold accent: the plain arrow in gold")
+  ns.db.accentGold = false; ns.Fire("SettingsChanged"); shows(true, "gold accent off: painted again")
+  ns.db.paintedFrames = false; ns.Fire("SettingsChanged"); shows(false, "thin frames: the plain arrow")
+  ns.db.paintedFrames = true; ns.db.trackerStyle = "simple"; ns.Fire("SettingsChanged"); shows(false, "simple tracker: the plain arrow")
+  ns.db.trackerStyle = "ornate"; ns.Theme.Pick(3); shows(true, "another tree: painted")
+  arrowF.ring:Show(); ns.Theme.Pick(1); assert(not arrowF.art:IsShown() and not arrowF.body:IsShown(), "arrived: only the ring, whatever the look")
+  arrowF.ring:Hide(); ns.Theme.Pick(0); shows(false, "the class look: the plain arrow")
+  ns.char.theme, ns.db.trackerStyle = themeWas, styleWas; ns.Fire("SettingsChanged")
+end
 -- Docked beside the tracker, floats on right-click.
 ns.Fire("Refresh")
 assert(arrowF:GetParent() == trackerF, "docked: a child of the tracker")

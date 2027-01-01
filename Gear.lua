@@ -393,6 +393,7 @@ end
 local function CreatePopup()
   local UI = ns.UI
   popup = UI.Panel("CoffeyGuideUpgrade", UIParent, 300, 64)
+  UI.Frame(popup, { u = 0.2 })
   PlacePopup()
   popup:SetFrameStrata("DIALOG")
   popup:Hide()

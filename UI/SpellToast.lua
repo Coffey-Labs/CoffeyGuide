@@ -102,6 +102,7 @@ function T.Glowing(name) return glows[name] ~= nil end
 ---------------------------------------------------------------------------
 local function CreateToast()
   toast = UI.Panel("CoffeyGuideSpellToast", UIParent, 280, 54)
+  UI.Frame(toast, { u = 0.2 })
   toast:SetPoint("TOP", UIParent, "TOP", 0, -150)
   toast:SetFrameStrata("HIGH")
   toast.icon = UI.Icon(toast, 36, "Interface\\Icons\\INV_Misc_QuestionMark")

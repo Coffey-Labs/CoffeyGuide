@@ -34,6 +34,8 @@ local DEFAULTS = {
   -- leaves escort quests to you.
   routeLine = true, showTogether = true, closestFirst = false, dropChance = false, hideGamePOI = false,
   escortAsk = true,
+  -- 3.11.0: windows framed in art for your talent tree (ornate style only).
+  paintedFrames = true,
 }
 
 ns.player = {}

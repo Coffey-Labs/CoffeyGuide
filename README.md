@@ -80,6 +80,11 @@ uses that name and the `/fg` command.
   in, or pick any look for the character; motion can be calmed or turned off, and the
   Simple and Plain styles are still there. It fades in combat, goes compact in dungeons
   and hides in raids and battlegrounds (all optional).
+- **Painted frames**: once you have a talent tree, the tracker and the guide's windows wear a
+  frame painted for it: 28 in all, one per tree, with Alliance and Horde versions for Protection
+  Paladins. The direction arrow is painted to match. Before level 10 the edge and the arrow stay
+  simple, unless you pick one of your class's trees as your theme. Settings > Tracker look >
+  Frames switches them off.
 - **Quest item button**: when the objective needs an item you carry (seeds to plant, a
   kit to use), a button for it sits on the NOW card, with its own key binding.
 - **Elite and group quests** are tagged on the tracker; when you're on your own, Skip
@@ -223,6 +228,12 @@ Tracker theme art lives in `tools/themes/art.html` (the vector drawings and colo
 look). `sh tools/themes/build.sh` turns it into `Art/Themes/*.tga` and `UI/ThemeData.lua`
 (needs node, rsvg-convert and ImageMagick), and `lua5.1 tools/themes/test.lua` checks the
 theme rules and that every texture is there.
+
+The painted window frames are drawn by the Python files in `tools/frames`, one per look, and the
+arrows by `arrows.py` beside them. `python3 tools/frames/build.py` renders them and writes
+`Art/Frames/*.blp` (needs numpy, Pillow, rsvg-convert and ImageMagick; name a look, like
+`mage_2`, to build just that one), and `lua5.1 tools/frames/test.lua` checks the textures and that
+the pieces meet at every window size.
 
 `tools/validate_plans.lua` checks a quest-plan data file:
 

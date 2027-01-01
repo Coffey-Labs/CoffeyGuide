@@ -801,6 +801,13 @@ function ns.BuildSettings(parent)
   }, function() return ns.Theme.Motion() end, function(v) ns.db.motion = v; changed() end)
   motion:SetPoint("TOPLEFT", 352, -y)
   y = y + 32
+  Label("Frames", 0, y)
+  local painted = UI.Segmented(c, {
+    { label = "Painted", value = "painted", tip = "The tracker and the guide's windows wear a frame painted for your talent tree, in the ornate style. Before level 10 the edge stays thin, unless you pick a tree as your theme below." },
+    { label = "Thin", value = "thin", tip = "A thin edge on every window; the tracker keeps its small corners and top ornament." },
+  }, function() return ns.db.paintedFrames ~= false and "painted" or "thin" end, function(v) ns.db.paintedFrames = v == "painted"; changed() end)
+  painted:SetPoint("TOPLEFT", 58, -y)
+  y = y + 32
   Label("Theme", 0, y)
   local theme = UI.Segmented(c, ns.Theme.PickerOptions(), ns.Theme.PickerValue, ns.Theme.PickerSet)
   theme:SetPoint("TOPLEFT", 58, -y)
@@ -985,7 +992,7 @@ local function Create()
   credit:SetSize(credit.text:GetStringWidth() + 4, 16)
   credit:SetScript("OnClick", function() ns.ShowLink(ns.WEBSITE) end)
   UI.Tooltip(credit, "Coffey Labs LLC", "Click to copy the website link (" .. ns.WEBSITE .. ").")
-  UI.CloseButton(g)
+  local close = UI.CloseButton(g)
   UI.FadeIn(g)
 
   -- Search: filters the rows of whichever tab is open.
@@ -1052,6 +1059,15 @@ local function Create()
   grip:SetScript("OnMouseDown", function() g:StartSizing("BOTTOMRIGHT") end)
   grip:SetScript("OnMouseUp", function() g:StopMovingOrSizing(); SaveGuideLayout(); Render() end)
   UI.Tooltip(grip, "Resize", "Drag to resize the guide.")
+
+  -- A painted frame's corners come further in than the plain edge: keep the buttons clear of them.
+  UI.Frame(g, { u = 0.385, crest = 1.15, onChange = function(framed)
+    close:ClearAllPoints(); close:SetPoint("TOPRIGHT", framed and -13 or -5, framed and -12 or -5)
+    box:ClearAllPoints(); box:SetPoint("TOPRIGHT", g, "TOPRIGHT", framed and -40 or -36, -15)
+    logo:ClearAllPoints(); logo:SetPoint("TOPLEFT", framed and 16 or 12, framed and -11 or -10)
+    grip:ClearAllPoints(); grip:SetPoint("BOTTOMRIGHT", framed and -12 or -4, framed and 12 or 4)
+    g.content:SetPoint("BOTTOMRIGHT", -12, framed and 30 or 18) -- the scrollbar ends above the grip
+  end })
 
   g:HookScript("OnShow", function() scrollToCurrent = true; Render() end)
 
