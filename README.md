@@ -101,8 +101,10 @@ uses that name and the `/fg` command.
   outleveled stop blocking the route but stay listed as "still open".
 - A **welcome panel** on each new character sums up what was detected and lets you pick
   a layout and the automation you want.
-- **Talents**: two or three leveling builds per class, detected from the points you
-  have spent, with the next talent highlighted in the talent window.
+- **Talents**: three or four leveling builds per class, at least one for every talent tree,
+  detected from the points you have spent, with the next talent highlighted in the talent window.
+- **Your own spec profiles**: export any plan, or the talents you have, as plain text; edit it,
+  keep it in a file, share it, and import the ones others send you ([below](#spec-profiles)).
 - **Spec guides** for all 27 specs.
 - **Gear**: an upgrade score in item tooltips, a bag-upgrade popup, quest-reward
   advice, and level 20/30/40/50 and pre-raid best-in-slot lists. Only items your class
@@ -157,6 +159,7 @@ Cloning this repository straight into `AddOns/` works too.
 | `/cguide sync` | Re-read completed quests |
 | `/cguide reset` | Clear this character's guide progress (manual checkmarks and skips) |
 | `/cguide resetpos` | Reset window positions |
+| `/cguide import`, `/cguide export` | Bring in a spec profile, or write out the plan you follow |
 | `/cguide talentdebug` | Print what the game's talent API returns, for bug reports |
 | `/cguide support` | Show the link to our funding options |
 
@@ -169,6 +172,36 @@ Key bindings are under Options > Keybindings > AddOns > Coffey's Leveling Guide:
 or hide the tracker, open the guide, check off the current objective, next and previous
 step, waypoint, compact mode, and use the quest item.
 
+## Spec profiles
+
+A spec profile is a talent plan as plain text, so it can live in a `.txt` file, a forum post or a
+chat message. The Talents & Spec tab has the buttons:
+
+- **Export this plan** writes out the plan you follow, and **Export my talents** the talents you
+  have now. Press Ctrl+C and paste the text into a file.
+- **Import spec** takes the text back: open the file, copy everything, and paste it with Ctrl+V.
+  (Add-ons can't open files while the game runs, which is why it goes through copy and paste.)
+- You can change the text in the same window. The line under it says what to fix, or that it's ready;
+  **Save and use** keeps it for every character of that class on your account.
+
+A saved spec works like the built-in plans: the tracker, talent window, Learn button, level-up popup
+and gear advice follow it. A complete file:
+
+    CoffeyGuide spec 1
+    Class: Mage
+    Name: Fire starter
+    Author: you
+    10-14: Accelerant
+    15: Precision
+    16-20: Incineration
+    21: Pyroblast
+
+Each line is a level, or a run of levels, and the talent to take: one rank per level, from 10 on, for
+as many levels as you've planned. `Tree`, `Role`, `Summary`, `Author` and `Source` are optional, and
+lines starting with `#` are comments. For a plan with a respec, add `Respec at: 40` and everything you
+take there: `Respec: Ice Barrier 1, Shatter 3, ...`. The import checks talent names, ranks, points per
+row and required talents, so a plan the game wouldn't allow is refused with the reason.
+
 ## Development
 
 `tools/harness.lua` loads the addon against a mock game API and runs the main flows:
@@ -179,6 +212,8 @@ Set `HISTORY=1` to start with class quests already completed. By default the moc
 exposes the classic global talent functions; `TALENT_API` swaps them for `id`, `new`,
 `tier`, `traits` or `forever` (what the live WoW Forever client returns: one flat list, no points
 per tree). `TALENT_LATE=1` keeps talent data empty until after login, as on a slow client.
+
+`SPEC_FILE=my-spec.txt` also imports that spec profile (run it with the spec's class).
 
 It also runs a progress-detection scenario: quests from a later zone in the log, the
 jump and its undo, and a quest that should count as passed by. In zsh, quote-split the
@@ -200,8 +235,8 @@ theme rules and that every texture is there.
 Bundled libraries: LibStub, CallbackHandler-1.0, HereBeDragons-2.0, LibDataBroker-1.1
 and LibDBIcon-1.0, each under its own license. Route, quest and gear data were compiled
 from public WoW Forever guides and databases. Quest item and quest XP data
-(`Data/questinfo.lua`) come from QuestieDB. Which talent is in which tree
-(`Data/talenttrees.lua`) comes from wowforevertalents.com.
+(`Data/questinfo.lua`) come from QuestieDB. The talent trees
+(`Data/talenttrees.lua`) come from wowforevertalents.com.
 
 ## Support the project
 

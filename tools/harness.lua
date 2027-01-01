@@ -299,9 +299,19 @@ if os.getenv("HISTORY") then
     end
   end
 end
+-- A spec saved in an earlier session.
+do
+  local b = ns.BUILDS[P.class][1]
+  CoffeyGuideDB = { specs = { [P.class] = { ["my:kept"] = { key = "my:kept", custom = true, name = "Kept", tree = b.tree,
+    role = "", summary = "", talents = { [10] = b.talents[10] } } } } }
+end
 collectgarbage("collect"); local memLoaded = collectgarbage("count")
 fire("ADDON_LOADED", "CoffeyGuide")
 fire("PLAYER_LOGIN")
+do
+  local builds = ns.GetBuilds()
+  assert(builds[#builds].key == "my:kept" and ns.Specs.Delete("my:kept") and builds[#builds].key ~= "my:kept", "saved specs are back at login")
+end
 fire("ADDON_LOADED", "Blizzard_TalentUI")
 if os.getenv("MEM") then
   collectgarbage("collect")
@@ -334,6 +344,150 @@ do
     for _, p in pairs(bd.talents) do assert(treeOf[p[1]] == p[3], ("%s: %s is in %s"):format(bd.key, p[1], tostring(treeOf[p[1]]))) end
     for name in pairs(bd.respec or {}) do assert(treeOf[name], bd.key .. " respec: unknown talent " .. name) end
   end
+end
+
+-- Spec profiles: every plan survives a trip through text, hand-written text is read the way people
+-- write it, mistakes are named, and saved specs work like the built-in plans.
+do
+  local S, builds = ns.Specs, ns.BUILDS[P.class]
+  local keepBuild, keepLevel, builtin = ns.char.build, ns.player.level, #builds
+  local function same(a, b, what)
+    for L = 10, 60 do
+      local x, y = a.talents[L], b.talents[L]
+      assert((x == nil) == (y == nil), ("%s: level %d is missing"):format(what, L))
+      if x then assert(x[1] == y[1] and x[2] == y[2] and x[3] == y[3], ("%s: level %d is %s %d, not %s %d"):format(what, L, y[1], y[2], x[1], x[2])) end
+    end
+    assert(a.respecAt == b.respecAt and a.tree == b.tree, what .. ": respec level and tree")
+    for name, r in pairs(a.respec or {}) do assert(b.respec[name] == r, what .. ": respec " .. name) end
+  end
+  for _, bd in ipairs(builds) do
+    local got, err = S.Parse(S.Text(bd))
+    assert(got, bd.key .. ": " .. tostring(err)); same(bd, got, bd.key)
+  end
+
+  local def = builds[1]
+  for _, bd in ipairs(builds) do if not bd.respecAt then def = bd; break end end
+  local className = P.class:sub(1, 1) .. P.class:sub(2):lower()
+  local good = S.Text(def)
+  -- From a chat post and a Windows editor: a greeting, a code fence, CRLF, curly quotes, a long dash,
+  -- other capitals, a comment, a blank line, one level per line, and nothing optional.
+  local messy = { "\239\187\191hey, try this one", "```", "coffeyguide SPEC 1", "class: " .. P.class, "", "# mine", "NAME:  Messy |cffff0000one|r |TInterface\\Icons\\x:99|t " }
+  for L = 10, 60 do messy[#messy + 1] = (L % 2 == 0 and "%d: %s" or "%d %s"):format(L, (def.talents[L][1]:upper():gsub("'", "\226\128\153"))) end
+  messy[#messy + 1] = "```"
+  local m, err = S.Parse(table.concat(messy, "\r\n")); assert(m, err)
+  assert(not m.name:find("|", 1, true) and m.name:find("^Messy"), "no color codes or textures from other people: " .. m.name)
+  m.tree = def.tree; same(def, m, "messy text")
+  assert(S.Parse((good:gsub("(%d+)%-(%d+)", "%1 \226\128\147 %2"))), "a long dash between levels")
+
+  -- Each mistake is refused, and the message says which.
+  local first, last = def.talents[10][1], nil
+  for L = 10, 60 do if def.talents[L][1] ~= first then last = def.talents[L][1]; break end end
+  local head = "CoffeyGuide spec 1\nClass: " .. className .. "\nName: x\n"
+  local trees = ns.TALENT_TREES[P.class]
+  local capstone, top, topMax = trees[1][#trees[1]], trees[1][1], tonumber(trees[1].ranks:sub(1, 1))
+  local other = P.class == "MAGE" and "Druid" or "Mage"
+  for _, c in ipairs({
+    { "", "starts with the line" }, { "hello", "starts with the line" }, { (good:gsub("spec 1", "spec 2", 1)), "newer version" },
+    { (good:gsub("Class: %a+", "Class: " .. other, 1)), "for the " .. other }, { (good:gsub("Class: %a+\n", "", 1)), "Add the class" },
+    { (good:gsub("Name: [^\n]+\n", "", 1)), "Give it a name" }, { head, "No talents yet" }, { head .. "what is this", "Can't read the line" },
+    { head .. "9: " .. top, "level 10 to 60" }, { head .. "10-61: " .. top, "level 10 to 60" }, { head .. "12-10: " .. top, "level 10 to 60" },
+    { head .. "10: " .. top .. "\n10: " .. top, "listed twice" }, { head .. "11: " .. top, "Level 10 has no talent" },
+    { head .. "10: Nonsense", 'no talent called "Nonsense"' }, { head .. "10: " .. capstone, "needs 30 points" },
+    { head .. ("10-%d: %s"):format(10 + topMax, top), "only has " .. topMax }, { head .. "Tree: Nope\n10: " .. top, "should be" },
+    { head .. "Respec at: 40\n10: " .. top, "needs both lines" }, { head .. "Respec at: 40\nRespec: " .. top .. " 1\n10: " .. top, "should place 31" },
+    { head .. "Respec at: 40\nRespec: Nope 3\n10: " .. top, "talent and its ranks" }, { ("x"):rep(20001), "too long" },
+  }) do
+    local got, why = S.Parse(c[1])
+    assert(not got and why:find(c[2], 1, true), ("expected '%s', got '%s'"):format(c[2], tostring(why)))
+  end
+  -- A talent that needs another one first, with enough points in the tree but not that talent.
+  local needs = 0
+  for _, tree in ipairs(trees) do
+    for i, name in ipairs(tree) do
+      local need = tree.needs and tree.needs[name]
+      if need then
+        local lines, L, row = {}, 10, tonumber(tree.rows:sub(i, i))
+        for j, t in ipairs(tree) do
+          if t ~= need[1] and tonumber(tree.rows:sub(j, j)) < row and not (tree.needs[t]) then
+            for _ = 1, tonumber(tree.ranks:sub(j, j)) do if L - 10 < 5 * (row - 1) then lines[#lines + 1] = L .. ": " .. t; L = L + 1 end end
+          end
+        end
+        local got, why = S.Parse(head .. table.concat(lines, "\n") .. "\n" .. L .. ": " .. name)
+        assert(not got, name .. " without " .. need[1])
+        if why:find("needs " .. need[1], 1, true) then needs = needs + 1 end
+      end
+    end
+  end
+  assert(needs > 0, "prerequisites are checked")
+
+  -- Saved: in the list after the built-in plans, followed on this character, back after a reload.
+  local spec = assert(S.Parse((good:gsub("Name: [^\n]+", "Name: Test Spec", 1):gsub("Author: ?", "Author: Brum", 1))))
+  S.Save(spec)
+  local function current() return (ns.GetActiveBuild()) end
+  assert(#builds == builtin + 1 and current().name == "Test Spec" and current().author == "Brum" and ns.char.build == "my:test spec", "saved and followed")
+  S.Save(assert(S.Parse((S.Text(current()):gsub("Author: Brum", "Author: Someone", 1)))))
+  assert(#builds == builtin + 1 and current().author == "Someone", "the same name replaces it")
+  S.Load(); assert(#builds == builtin + 1 and current().name == "Test Spec", "loaded again")
+  ns.db.specs.OTHER = { ["my:z"] = spec }; S.Load(); assert(#builds == builtin + 1, "only this class's specs"); ns.db.specs.OTHER = nil
+  ns.player.level = 10; assert(select(2, ns.PendingTalent())[1] == first, "the next talent comes from it"); ns.player.level = keepLevel
+  S.Save(assert(S.Parse(head .. "10: " .. first))) -- a plan that stops at level 10
+  ns.player.level = 60; ns.PendingTalent(); ns.Fire("OpenGuide", "talents"); ns.player.level = keepLevel
+
+  -- The window: export, edit, save; a mistake can't be saved; delete goes back to auto-detect.
+  ns.PickBuild("my:test spec")
+  SlashCmdList.COFFEYGUIDE("export"); local box = CoffeyGuideSpecBox
+  assert(box:IsShown() and box.edit:GetText() == S.Text(current()) and box.spec, "export shows the plan you follow")
+  box.edit:SetText((box.edit:GetText():gsub("Name: [^\n]+", "Name: Edited", 1))); box.edit:GetScript("OnTextChanged")(box.edit)
+  box.save:GetScript("OnClick")(box.save)
+  assert(not box:IsShown() and current().name == "Edited" and #builds == builtin + 3, "an edited export is a new spec")
+  SlashCmdList.COFFEYGUIDE("import"); assert(box.edit:GetText() == "" and not box.spec, "import starts empty")
+  box.edit:SetText("10: nothing"); box.edit:GetScript("OnTextChanged")(box.edit)
+  box.save:GetScript("OnClick")(box.save); assert(box:IsShown() and #builds == builtin + 3, "nothing saved from a mistake"); box:Hide()
+  S.ConfirmDelete(current()); assert(#builds == builtin + 2 and ns.char.build == nil, "deleted: automatic again")
+  ns.PickBuild("my:test spec"); S.Delete("my:x"); assert(ns.char.build == "my:test spec", "deleting another one keeps your pick")
+  S.Delete("my:test spec"); assert(#builds == builtin and not next(ns.db.specs[P.class]) and not S.Delete("my:x"), "all gone")
+
+  -- What you have now, as a spec: the same ranks, in an order the game allows.
+  local function ranks(set)
+    for _, list in ipairs(talentsByTab) do for _, x in ipairs(list) do x[2] = set[x[1]] or 0 end end
+    ns.ScanTalents()
+  end
+  ranks({}); assert(S.MyTalents() == nil, "no points: nothing to export")
+  SlashCmdList.COFFEYGUIDE("talents"); ns.Fire("SpecBox", "mine")
+  local mine = 0
+  for _, bd in ipairs(builds) do
+    for L = 10, bd.respecAt and bd.respecAt - 1 or 60 do
+      local set, n = {}, 0
+      for l = 10, L do set[bd.talents[l][1]] = bd.talents[l][2] end
+      ranks(set)
+      local got, why = S.Parse(S.MyTalents()); assert(got, ("%s at %d: %s"):format(bd.key, L, tostring(why)))
+      local have = {}
+      for l = 10, 60 do local p = got.talents[l]; if p then have[p[1]] = p[2]; n = n + 1 end end
+      for name, r in pairs(set) do assert(have[name] == r, ("%s at %d: %s"):format(bd.key, L, name)) end
+      assert(n == L - 9, "one level per point"); mine = mine + 1
+    end
+  end
+  ns.Fire("SpecBox", "mine"); assert(box:IsShown() and box.spec, "my talents in the window"); box:Hide()
+  ranks({})
+
+  -- SPEC_FILE=path: check a spec somebody wrote.
+  if os.getenv("SPEC_FILE") then
+    local fh = assert(io.open(os.getenv("SPEC_FILE"))); local got, why = S.Parse(fh:read("*a")); fh:close()
+    assert(got, why)
+    S.Save(got); assert(current().key == got.key)
+    print(("spec file: %s, %s, %s, levels 10-%d"):format(got.name, got.tree, got.points, got.last)); S.Delete(got.key)
+  end
+  ns.char.build, ns.player.level = keepBuild, keepLevel
+  ns.Fire("Refresh")
+  print(("specs: %d plans through text, %d prerequisites, %d talent sets"):format(builtin, needs, mine))
+end
+
+-- A plan for every talent tree, with gear weights, a gear list and a spec guide to go with it.
+for _, tree in ipairs(ns.TALENT_TREES[P.class]) do
+  local n = 0
+  for _, bd in ipairs(ns.BUILDS[P.class]) do if bd.tree == tree.name then n = n + 1 end end
+  assert(n > 0, "no talent plan for " .. tree.name)
+  for _, t in ipairs({ ns.WEIGHTS, ns.GEAR, ns.SPECGUIDES }) do assert(ns.MatchSpec(t[P.class], tree.name), "advice for " .. tree.name) end
 end
 
 -- The live client's flat talent list: trees, points, gear spec and plan all come from the ranks.
@@ -416,6 +570,15 @@ if mode == "forever" then
         check(set, ", after the respec")
       end
     end
+  end
+
+  -- Somebody's own Fire mage, not following any plan: Fire gear and the Fire plan, not Frost.
+  if P.class == "MAGE" then
+    ns.player.level = 29
+    ranks({ Incineration = 5, Accelerant = 5, Ignite = 5, Pyroblast = 1, ["Flame Throwing"] = 2, ["Improved Fire Blast"] = 2 })
+    local bd, auto = ns.GetActiveBuild()
+    assert(ns.talents.total == 20 and ns.ActiveSpec() == "Fire" and weightSpec() == "Fire", "a Fire mage's gear advice")
+    assert(bd.key == "fire" and auto, "a Fire mage's plan: " .. bd.key)
   end
 
   -- A client in another language: no name matches, and nothing breaks.

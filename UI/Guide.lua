@@ -20,9 +20,9 @@ local TABS = {
 ---------------------------------------------------------------------------
 -- Selector row (pooled small buttons)
 ---------------------------------------------------------------------------
--- Up to two sets of option buttons above the list (e.g. view, then build or spec). They sit below
+-- Up to three sets of option buttons above the list (view, then build or spec, then actions). They sit below
 -- the tab's description, however many lines that takes, and wrap when the window is too narrow.
-local selButtons = { {}, {} }
+local selButtons = { {}, {}, {} }
 local HEADER_MIN, ROW_H = 46, 26
 
 local function SelectorRow(row, options, current, onPick)
@@ -43,9 +43,10 @@ local function SelectorRow(row, options, current, onPick)
   end
 end
 
-local function SetSelector(options, current, onPick, options2, current2, onPick2)
+local function SetSelector(options, current, onPick, options2, current2, onPick2, options3, onPick3)
   SelectorRow(1, options, current, onPick)
   SelectorRow(2, options2, current2, onPick2)
+  SelectorRow(3, options3, nil, onPick3)
 end
 
 -- Place the buttons and the list under the header. Runs once a tab has set all of them.
@@ -260,14 +261,19 @@ function renderTalents(list)
   local builds = ns.GetBuilds()
   local build, auto = ns.GetActiveBuild()
   local opts = { { label = "Auto-detect", value = "__auto" } }
-  for _, b in ipairs(builds) do opts[#opts + 1] = { label = b.name, value = b.key } end
-  SetSelector(CLASS_VIEWS, "talents", PickClassView, opts, ns.char.build or "__auto", function(v)
-    ns.char.build = (v ~= "__auto") and v or nil
-    ns.Fire("Refresh")
+  for _, b in ipairs(builds) do opts[#opts + 1] = { label = b.name .. (b.custom and " (yours)" or ""), value = b.key } end
+  local actions = { { label = "Import spec...", value = "import" } }
+  if build then actions[2] = { label = "Export this plan...", value = "export" } end
+  if ns.talents.total > 0 then actions[#actions + 1] = { label = "Export my talents...", value = "mine" } end
+  if build and build.custom then actions[#actions + 1] = { label = "Delete this spec...", value = "delete" } end
+  SetSelector(CLASS_VIEWS, "talents", PickClassView, opts, not auto and ns.char.build or "__auto", function(v)
+    ns.PickBuild(v ~= "__auto" and v or nil)
+  end, actions, function(v)
+    if v == "delete" then ns.Specs.ConfirmDelete(build) else ns.Fire("SpecBox", v) end
   end)
   if not build then Header("Talents", "No talent data for your class."); return end
   Header("Talents: " .. build.name .. (auto and "  |cff808080(auto-detected)|r" or ""),
-    (build.role or "") .. " - " .. (build.summary or ""))
+    (build.role or "") .. " - " .. (build.summary or "") .. (build.author and ("  |cff808080by " .. build.author .. "|r") or ""))
 
   local level = ns.player.level or 1
   local pendingL = ns.PendingTalent()
@@ -856,8 +862,8 @@ function ns.BuildSettings(parent)
   info:SetPoint("TOPLEFT", 0, -y); info:SetWidth(540)
   info:SetText("Coffey's Leveling Guide by Coffey Labs LLC - " .. ns.WEBSITE ..
     "\nKey bindings: Options > Keybindings > AddOns > Coffey's Leveling Guide." ..
-    "\nCommands: /cguide (toggle tracker), /cguide guide, quests, talents, spec, gear, prof, gold, dungeons, settings, next, prev, check, compact, closest, wp, pace, sync, welcome, reset, resetpos, talentdebug, support." ..
-    "\nData: wowhandbook.com, icy-veins.com, warcrafttavern.com, warcraftmaps.com, topbuilds.gg and Blizzard's hotfix notes (Nov 2026). Level bands are approximate.")
+    "\nCommands: /cguide (toggle tracker), /cguide guide, quests, talents, spec, gear, prof, gold, dungeons, settings, next, prev, check, compact, closest, wp, pace, sync, welcome, reset, resetpos, import, export, talentdebug, support." ..
+    "\nData: wowhandbook.com, icy-veins.com, wowhead.com, warcrafttavern.com, warcraftmaps.com, topbuilds.gg and Blizzard's hotfix notes (Nov 2026). Level bands are approximate.")
   y = y + info:GetStringHeight() + 20
   c:SetHeight(y)
   return scroll

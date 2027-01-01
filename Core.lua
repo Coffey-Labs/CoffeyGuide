@@ -787,6 +787,13 @@ function ns.PickSpec(name)
   ns.Fire("SettingsChanged")
 end
 
+-- Follow a talent plan on this character, or nil to detect it from the talents.
+function ns.PickBuild(key)
+  ns.char.build = key
+  CheckSpec()
+  ns.Fire("Refresh")
+end
+
 -- The choices for the setting: automatic, then the class's trees.
 function ns.SpecOptions()
   local opts = { { label = "Automatic", value = "auto",
@@ -1034,6 +1041,7 @@ events:SetScript("OnEvent", function(_, event, ...)
     DetectPlayer()
     ns.BuildRoute()
     ns.PruneData()
+    ns.Specs.Load()
     ScanQuestLog()
     ns.ScanTalents()
     ns.ScanProfessions()
@@ -1163,6 +1171,7 @@ SlashCmdList.COFFEYGUIDE = function(msg)
   elseif ns.Services and ns.Services.KINDS[msg == "repairs" and "repair" or msg == "innkeeper" and "inn" or msg] then
     ns.Services.Point(msg == "repairs" and "repair" or msg == "innkeeper" and "inn" or msg)
   elseif msg == "closest" then ns.ToggleClosest()
+  elseif msg == "import" or msg == "export" then ns.Fire("SpecBox", msg)
   elseif msg == "talentdebug" then ns.TalentDebug()
   elseif msg == "welcome" then ns.Fire("ShowWelcome", true)
   elseif msg == "compact" then ns.Fire("ToggleCompact")
@@ -1183,6 +1192,7 @@ SlashCmdList.COFFEYGUIDE = function(msg)
     Print("/cguide - show/hide tracker   /cguide guide | talents | spec | gear | prof | quests | gold | dungeons | settings")
     Print("/cguide next | prev | check | compact | list | lock | unlock | closest   /cguide wp - arrow to this objective   /cguide way x y [note]   /cguide pace   /cguide sync   /cguide welcome")
     Print("/cguide vendor | repair | inn | trainer | flight - arrow to the nearest one (needs QuestieDB)")
+    Print("/cguide import | export - bring in or share a spec profile")
     Print("/cguide reset   /cguide resetpos   /cguide talentdebug   /cguide support")
   end
 end
