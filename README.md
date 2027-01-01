@@ -107,7 +107,8 @@ uses that name and the `/fg` command.
 - **Gear**: an upgrade score in item tooltips, a bag-upgrade popup, quest-reward
   advice, and level 20/30/40/50 and pre-raid best-in-slot lists. Only items your class
   can equip count as upgrades (no other classes' items, no untrained weapon types, no
-  off-hand weapons without Dual Wield).
+  off-hand weapons without Dual Wield). Advice follows the talent tree with the most
+  points; **Your spec** in Settings picks another.
 - **Professions**: a leveling guide for each profession you have learned.
 - **Gold and extras**: gold-making tips, mounts, attunements and dungeon notes.
 - Optional quality-of-life settings (auto accept, auto turn-in, sell gray items,
@@ -176,8 +177,8 @@ step, waypoint, compact mode, and use the quest item.
 
 Set `HISTORY=1` to start with class quests already completed. By default the mock
 exposes the classic global talent functions; `TALENT_API` swaps them for `id`, `new`,
-`tier` (how WoW Forever does it) or `traits`. `TALENT_LATE=1` keeps talent data empty until after login, as on a slow
-client.
+`tier`, `traits` or `forever` (what the live WoW Forever client returns: one flat list, no points
+per tree). `TALENT_LATE=1` keeps talent data empty until after login, as on a slow client.
 
 It also runs a progress-detection scenario: quests from a later zone in the log, the
 jump and its undo, and a quest that should count as passed by. In zsh, quote-split the
@@ -199,7 +200,8 @@ theme rules and that every texture is there.
 Bundled libraries: LibStub, CallbackHandler-1.0, HereBeDragons-2.0, LibDataBroker-1.1
 and LibDBIcon-1.0, each under its own license. Route, quest and gear data were compiled
 from public WoW Forever guides and databases. Quest item and quest XP data
-(`Data/questinfo.lua`) come from QuestieDB.
+(`Data/questinfo.lua`) come from QuestieDB. Which talent is in which tree
+(`Data/talenttrees.lua`) comes from wowforevertalents.com.
 
 ## Support the project
 

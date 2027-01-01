@@ -190,8 +190,10 @@ end
 -- TALENT_API=tier: WoW Forever style. No global talent functions; C_SpecializationInfo.GetTalentInfo
 -- needs a tier and column; tree names come from C_SpecializationInfo.GetSpecializationInfo.
 -- TALENT_API=traits: only C_ClassTalents / C_Traits.
+-- TALENT_API=forever: what the live client does (saved talentDiag, build 1.60.1.71619): C_Traits with
+-- every talent of the class in one list, and one "tree" named after the class with 0 points, always.
 local mode = os.getenv("TALENT_API")
-if mode == "tier" or mode == "traits" then
+if mode == "tier" or mode == "traits" or mode == "forever" then
   local byTab = talentsByTab
   GetTalentInfo, GetNumTalents, GetTalentTabInfo, GetNumTalentTabs = nil, nil, nil, nil
   C_SpecializationInfo = C_SpecializationInfo or {}
@@ -205,6 +207,12 @@ if mode == "tier" or mode == "traits" then
     end
   else
     C_SpecializationInfo.GetTalentInfo = nil
+    if mode == "forever" then
+      function GetNumSpecializations() return 1 end
+      C_SpecializationInfo.GetSpecializationInfo = function(t)
+        if t == 1 then return 1490, P.class:sub(1, 1) .. P.class:sub(2):lower(), "", 626007, "DAMAGER", 4, 0 end
+      end
+    end
     local nodes, defs = {}, {}
     C_ClassTalents = { GetActiveConfigID = function() return 5 end }
     C_Traits = {
@@ -253,7 +261,13 @@ end
 if #missing > 0 then print("MISSING (not yet written): " .. table.concat(missing, ", ")) end
 
 -- Build fake talent tabs from data.
-for _, b in ipairs(ns.BUILDS[P.class] or {}) do
+if mode == "forever" then
+  for i, tree in ipairs(ns.TALENT_TREES[P.class]) do
+    tabs[i], talentsByTab[i] = tree.name, {}
+    for j, tname in ipairs(tree) do talentsByTab[i][j] = { tname, 0, 5 } end
+  end
+end
+for _, b in ipairs(mode ~= "forever" and ns.BUILDS[P.class] or {}) do
   for _, plan in pairs(b.talents) do
     local tname, rank, tab = plan[1], plan[2], plan[3]
     local ti
@@ -309,6 +323,119 @@ local L, plan = ns.PendingTalent()
 print("pending talent:", L, plan and ns.TalentText(plan))
 ns.TalentDebug()
 if os.getenv("TALENT_API") then for k, v in pairs(ns.char.talentDiag) do print("diag", k, v) end end
+
+-- Every planned talent is in the tree its plan says, and no name is listed twice.
+do
+  local treeOf = {}
+  for _, tree in ipairs(ns.TALENT_TREES[P.class]) do
+    for _, name in ipairs(tree) do assert(not treeOf[name], "talent listed twice: " .. name); treeOf[name] = tree.name end
+  end
+  for _, bd in ipairs(ns.BUILDS[P.class]) do
+    for _, p in pairs(bd.talents) do assert(treeOf[p[1]] == p[3], ("%s: %s is in %s"):format(bd.key, p[1], tostring(treeOf[p[1]]))) end
+    for name in pairs(bd.respec or {}) do assert(treeOf[name], bd.key .. " respec: unknown talent " .. name) end
+  end
+end
+
+-- The live client's flat talent list: trees, points, gear spec and plan all come from the ranks.
+if mode == "forever" then
+  local trees = ns.TALENT_TREES[P.class]
+  local function ranks(set)
+    for _, list in ipairs(talentsByTab) do for _, x in ipairs(list) do x[2] = set[x[1]] or 0 end end
+    ns.ScanTalents()
+  end
+  local function weightSpec() return (select(2, ns.Gear.Weights())) end
+  local keepLevel, keepBuild = ns.player.level, ns.char.build
+  ns.char.build = nil
+  ranks({})
+  assert(#ns.talents.tabs == 3 and ns.talents.total == 0 and select(2, ns.ActiveSpec()) == "plan", "no points: the plan's tree")
+  assert(ns.Theme.CurrentTab() == 0, "no points: the class look")
+  local changed = {}
+  ns.On("SpecChanged", function(s) changed[#changed + 1] = s end)
+  for i, tree in ipairs(trees) do
+    -- 7 points in this tree, 2 in the next one.
+    local was = ns.ActiveSpec()
+    ranks({ [tree[1]] = 5, [tree[2]] = 2, [trees[i % 3 + 1][1]] = 2 })
+    local spec, from = ns.ActiveSpec()
+    assert(spec == tree.name and from == "talents", ("points in %s: got %s"):format(tree.name, tostring(spec)))
+    assert(ns.talents.total == 9 and ns.talents.tabs[i].points == 7, "points per tree")
+    assert(weightSpec() == ns.MatchSpec(ns.WEIGHTS[P.class], tree.name), "gear weights for " .. tree.name .. ": " .. tostring(weightSpec()))
+    assert(ns.MatchSpec(ns.GEAR[P.class], spec) and ns.MatchSpec(ns.SPECGUIDES[P.class], spec), "gear list and spec guide for " .. spec)
+    assert(ns.Theme.CurrentTab() == i, "the tracker look follows the tree")
+    assert(spec == was or changed[#changed] == spec, "SpecChanged says " .. spec)
+  end
+
+  -- A hand pick beats the talents, in the gear advice and the setting, until it's taken back.
+  local opts = ns.SpecOptions()
+  assert(#opts == 4 and opts[1].value == "auto", "automatic and three trees")
+  for i = 2, 4 do
+    ns.PickSpec(opts[i].value)
+    assert(ns.ActiveSpec() == opts[i].value and weightSpec() == ns.MatchSpec(ns.WEIGHTS[P.class], opts[i].value), "picked " .. opts[i].label)
+  end
+  ranks({ [trees[1][1]] = 5 })
+  assert(ns.ActiveSpec() == trees[3].name, "the pick stays when talents change")
+  ns.PickSpec(nil); assert(ns.ActiveSpec() == trees[1].name, "automatic again")
+
+  -- Bag arrows are judged again for the new spec.
+  local realUpgrade, realInfo = ns.Gear.Upgrade, ns.ItemInfo
+  ns.ItemInfo = function() end
+  ns.Gear.Upgrade = function() return ns.ActiveSpec() == trees[2].name and 50 or -50 end
+  assert(not ns.Gear.BagIsUpgrade("item:777"), "no arrow for " .. trees[1].name)
+  ranks({ [trees[2][1]] = 5 }); assert(ns.Gear.BagIsUpgrade("item:777"), "an arrow after the respec to " .. trees[2].name)
+  ns.Gear.Upgrade, ns.ItemInfo = realUpgrade, realInfo
+
+  -- Following a plan point by point never moves you to another plan (two plans can share their
+  -- first picks: then it's the default one).
+  local follow = 0
+  for _, bd in ipairs(ns.BUILDS[P.class]) do
+    for L = 10, 60 do
+      local function check(set, when)
+        ns.player.level = L; ranks(set)
+        local got = ns.GetActiveBuild()
+        if got ~= bd then
+          for _, other in ipairs({ bd, got }) do assert(other.talents) end
+          local function fit(o)
+            local pl, n = {}, 0
+            for l = 10, L do local p = o.talents[l]; if p then pl[p[1]] = math.max(pl[p[1]] or 0, p[2]) end end
+            for name, r in pairs(set) do n = n + math.min(r, pl[name] or 0) end
+            return n
+          end
+          assert(fit(got) >= fit(bd) and not bd.default, ("%s at %d%s: moved to %s"):format(bd.key, L, when, got.key))
+        end
+        follow = follow + 1
+      end
+      local set = {}
+      for l = 10, (bd.respecAt and math.min(L, bd.respecAt - 1) or L) do
+        local p = bd.talents[l]; if p then set[p[1]] = math.max(set[p[1]] or 0, p[2]) end
+      end
+      check(set, bd.respecAt and L >= bd.respecAt and ", before the respec" or "")
+      if bd.respecAt and L >= bd.respecAt then
+        set = {}; local n = 0
+        for name, r in pairs(bd.respec) do set[name] = r; n = n + r end
+        assert(n == bd.respecAt - 9, "the respec places every point: " .. n)
+        for l = bd.respecAt, L do local p = bd.talents[l]; if p then set[p[1]] = math.max(set[p[1]] or 0, p[2]) end end
+        check(set, ", after the respec")
+      end
+    end
+  end
+
+  -- A client in another language: no name matches, and nothing breaks.
+  local keepNames = {}
+  for t, list in ipairs(talentsByTab) do for j, x in ipairs(list) do keepNames[x] = x[1]; x[1] = "Talent " .. t .. "-" .. j end end
+  ns.ScanTalents()
+  assert(select(2, ns.ActiveSpec()) ~= "pick" and ns.GetActiveBuild(), "unknown names: still a spec and a plan")
+  print("unknown language: spec", ns.ActiveSpec())
+  for x, name in pairs(keepNames) do x[1] = name end
+  -- One new talent the table doesn't know: counted, and named in /cguide talentdebug.
+  local x = talentsByTab[1][1]; local real = x[1]
+  x[1] = "Brand New Talent"; ranks({ ["Brand New Talent"] = 3, [trees[2][1]] = 5 })
+  assert(ns.talents.total == 8 and ns.talents.unplaced[1] == "Brand New Talent" and ns.ActiveSpec() == trees[2].name, "a talent not in the table")
+  x[1] = real
+
+  ranks({}); ns.TalentDebug()
+  ns.player.level, ns.char.build, ns.char.themeAuto = keepLevel, keepBuild, nil
+  ns.ScanTalents()
+  print("forever talents: trees, gear spec, hand pick and " .. follow .. " plan checks")
+end
 
 for _, tab in ipairs({ "quests", "route", "talents", "spec", "gear", "professions", "extras", "dungeons", "settings" }) do
   SlashCmdList.COFFEYGUIDE(tab == "route" and "guide" or tab)
@@ -1850,7 +1977,8 @@ do
   ns.UnspentTalentPoints = function() return 1 end
   local learned
   LearnTalent = function(tab, i) learned = { tab, i } end
-  local realScan = ns.ScanTalents
+  local realScan, realSource, realTraits, realClassTalents = ns.ScanTalents, ns.talentSource, C_Traits, C_ClassTalents
+  ns.talentSource, C_Traits, C_ClassTalents = "GetTalentInfo", nil, nil -- the classic way first
   ns.ScanTalents = function() ns.talents.byName["Improved Fireball"] = { rank = 1, maxRank = 5 } end
   assert(ns.CanLearnTalent(), "a point and a pick for a level you have")
   assert(ns.LearnPlannedTalent() and learned[1] == 2 and learned[2] == 5, "learns tab 2, talent 5")
@@ -1858,7 +1986,6 @@ do
   assert(not ns.CanLearnTalent(), "not next level's pick")
   LearnTalent = nil; assert(not ns.CanLearnTalent(), "no LearnTalent in this client: the Talents button stays")
   -- Modern talent trees: the exact node, staged then applied. LearnTalent isn't used for them.
-  local realSource = ns.talentSource
   ns.talentSource = "C_Traits"
   LearnTalent = function() error("LearnTalent must not be used with trait trees") end
   ns.PendingTalent = function() return 10, { "Improved Fireball", 1, "Fire" }, info, true end
@@ -1875,7 +2002,7 @@ do
   ns.ScanTalents = function() end
   ns.LearnPlannedTalent()
   assert(committed == nil, "can't stage it: nothing applied")
-  C_Traits, C_ClassTalents, LearnTalent, ns.talentSource = nil, nil, nil, realSource
+  C_Traits, C_ClassTalents, LearnTalent, ns.talentSource = realTraits, realClassTalents, nil, realSource
   ns.PendingTalent, ns.UnspentTalentPoints, ns.ScanTalents = realPending, realUnspent, realScan
   ns.talents.byName["Improved Fireball"] = nil
   print("talents: Learn button for the next planned talent")

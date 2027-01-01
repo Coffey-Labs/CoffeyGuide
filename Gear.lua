@@ -554,6 +554,14 @@ end
 local function ForgetArrows() wipe(arrowFor); G.RefreshBagArrows() end
 ns.On("Login", function() pcall(HookBags) end)
 ns.On("SettingsChanged", ForgetArrows)
+-- Another spec, other upgrades: judge the bags again.
+ns.On("SpecChanged", function()
+  if not ns.db then return end
+  wipe(announced)
+  ForgetArrows()
+  if popup then popup:Hide() end
+  C_Timer.After(1, G.ScanBags)
+end)
 
 ns.On("ResetPosition", function()
   ns.db.upgradePos = nil

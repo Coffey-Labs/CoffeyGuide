@@ -386,6 +386,8 @@ local function AddItemRow(list, it)
   })
 end
 
+local SPEC_FROM = { pick = " (your pick)", talents = " (from your talents)", plan = " (from your talent plan)" }
+
 function render.gear(list)
   local specs = ns.GEAR[ns.player.class] or {}
   local opts = {}
@@ -396,7 +398,9 @@ function render.gear(list)
   SetSelector(opts, chosen, function(v) sel.gear = v; ns.Fire("RefreshGuide") end)
   local items = specs[chosen]
   if not items then Header("Gear & BiS", "No gear data for your class."); return end
-  Header("Gear: " .. chosen, "Leveling upgrades and pre-raid best in slot. Owned items are ticked. Hover for tooltips.")
+  local spec, from = ns.ActiveSpec()
+  Header("Gear: " .. chosen, "Leveling upgrades and pre-raid best in slot. Owned items are ticked. Hover for tooltips."
+    .. (spec and ("\nUpgrade advice is for " .. spec .. (SPEC_FROM[from] or "") .. ". Change it in Settings.") or ""))
 
   local level = ns.player.level or 1
   local function show(it) return not it.faction or it.faction == ns.player.faction end
@@ -802,6 +806,20 @@ function ns.BuildSettings(parent)
 
   for _, sec in ipairs(SECTIONS) do
     local h = UI.Section(c, sec[1]); h:SetPoint("TOPLEFT", 0, -y); y = y + 22
+    if sec[1] == "Talents and gear" then
+      y = y + 4
+      Label("Your spec", 0, y)
+      local spec = UI.Segmented(c, ns.SpecOptions(), function() return ns.char.spec or "auto" end, function(v)
+        sel.gear, sel.spec = nil, nil -- the Gear and Spec guide tabs open on it again
+        ns.PickSpec(v ~= "auto" and v or nil)
+      end)
+      spec:SetPoint("TOPLEFT", 70, -y)
+      y = y + 26
+      local note = UI.Text(c, "GameFontDisableSmall")
+      note:SetWidth(490); note:SetPoint("TOPLEFT", 70, -y)
+      note:SetText("For this character: upgrade advice, and what the Gear and Spec guide tabs open on.")
+      y = y + 20
+    end
     for i, o in ipairs(sec[2]) do
       local cb = UI.Check(c, o[2], function() return ns.db[o[1]] end, function(v) ns.db[o[1]] = v; changed() end, o[3])
       cb.label:SetFontObject(UI.Font("GameFontHighlightSmall")); cb:SetLabelWidth(240)
