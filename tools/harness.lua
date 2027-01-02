@@ -960,6 +960,34 @@ if useStep then
   ns.char.plan[useStep.id] = nil
 end
 
+-- Quest items the data once missed (QuestieDB stores a list with gaps as a map), and the item
+-- button on a turn-in row: there while the quest is being worked on, gone when it's ready.
+do
+  for id, item in pairs({ [956] = 5338, [1221] = 5880, [1920] = 7247, [2845] = 9189, [4812] = 14339, [7383] = 18151 }) do
+    local has = false
+    for _, i in ipairs(ns.QUEST_ITEMS[id] or {}) do has = has or i == item end
+    assert(has, "quest " .. id .. " has item " .. item)
+  end
+  local realPlans, realRoute, realIndex, realView, savedPlan = ns.PLANS, ns.route, ns.CurrentIndex, ns.ViewIndex, ns.char.plan
+  local st = { id = "t_bell", title = "Feralas", min = 1, max = 60 }
+  ns.PLANS = setmetatable({ t_bell = { { act = "turnin", quest = { "Wandering Shay", 2845 }, npc = "Rockbiter", wp = { 1444, 42.4, 22.0, "Rockbiter" } } } }, { __index = realPlans })
+  ns.route, ns.char.plan = { st }, {}
+  ns.CurrentIndex = function() return 1 end; ns.ViewIndex = ns.CurrentIndex
+  local function asked(finished)
+    OBJECTIVES[2845] = { { text = "Take Shay to Rockbiter", finished = finished, numFulfilled = finished and 1 or 0, numRequired = 1 } }
+    questLog = { { "Wandering Shay", 2845, finished } }; fire("QUEST_LOG_UPDATE")
+    itemCalls = {}; ns.Invalidate(); ns.Fire("Refresh")
+    return itemCalls[#itemCalls]
+  end
+  OWN = {}; assert(not asked(false), "no bell in your bags: no button")
+  OWN = { [9189] = 1 }
+  assert(asked(false) == 9189, "Shay's Bell while you lead her back")
+  assert(not asked(true), "ready to hand in: no button")
+  ns.PLANS, ns.route, ns.CurrentIndex, ns.ViewIndex, ns.char.plan = realPlans, realRoute, realIndex, realView, savedPlan
+  OWN = {}; OBJECTIVES[2845] = nil; questLog = {}; ns.Invalidate(); fire("QUEST_LOG_UPDATE")
+  print("items: Shay's Bell on the turn-in row until the quest is ready")
+end
+
 -- Group tags: the client's tag and the log's group size; solo players get a Skip.
 local TAGS = {}
 C_QuestLog.GetQuestTagInfo = function(id) return TAGS[id] end
