@@ -38,7 +38,7 @@ local function Lines(unit)
   if k == nil then return nil end -- hidden since it came into view
   local v = memo[k]
   if v == nil then
-    v = (Q.NpcLines and Q.NpcLines(guid)) or (Q.MobLines and Q.MobLines(name)) or NONE
+    v = (Q.NpcLines and Q.NpcLines(guid)) or (Q.MobLines and Q.MobLines(name, guid)) or NONE
     -- "Nothing" without a name to go by isn't an answer for the next one of these.
     if v ~= NONE or name then memo[k] = v end
   end

@@ -511,20 +511,25 @@ local function Singular(word)
   return word
 end
 
--- Does a plan row's place label ("Young wolves", "Spitelash naga") name this mob?
+-- Does a plan row's place label ("Young wolves", "Spitelash naga") name this mob? "exact" when it's
+-- the mob's whole name, "part" when it's only in it ("Panthers" and a Young Panther): a guess.
 local function LabelNames(label, mob)
-  if not label or label == "" then return false end
+  if not label or label == "" then return nil end
   local l = label:lower()
-  if l == mob or mob:find(l, 1, true) then return true end
   local s = Singular(l)
-  return #s >= 4 and mob:find(s, 1, true) ~= nil
+  if l == mob or s == mob then return "exact" end
+  if mob:find(l, 1, true) or (#s >= 4 and mob:find(s, 1, true)) then return "part" end
 end
 
--- The quests and objectives in your log a mob counts for: kill objectives by name, item
--- objectives when the route's row for them names the mob in its place.
-function Q.MobLines(mobName)
+-- The quests and objectives in your log a mob counts for: by the objective's name, else when the
+-- route's row for it names the mob in its place. A name that only fits in part is a guess, so it
+-- doesn't count for a kill objective ("Panther slain": the log names its mob), nor for one whose mobs
+-- QuestieDB knows when the guid says which mob this is (NpcLines had the answer).
+function Q.MobLines(mobName, guid)
   mobName = ns.Plain(mobName)
   if not mobName then return nil end
+  local S = ns.Spawns
+  local byID = S and S.Known and S.Available() and S.NpcID(guid) ~= nil
   local mob = mobName:lower()
   local out
   for id, list in pairs(ns.logObjectives) do
@@ -538,15 +543,17 @@ function Q.MobLines(mobName)
       if #hits == 0 then
         for _, e in ipairs(ns.QuestRows(id) or {}) do
           local s = e.row
-          if (s.act == "collect" or s.act == "kill") and s.wp and LabelNames(s.wp[4], mob) then
+          local fits = (s.act == "collect" or s.act == "kill") and s.wp and LabelNames(s.wp[4], mob)
+          if fits then
+            local known = fits == "part" and byID and S.Known(id) or {}
             for _, o in ipairs(list) do
-              if not o.done then
+              if not (o.done or (fits == "part" and o.slain) or known[o]) then
                 local named = not s.obj
                 for _, n in ipairs(s.obj or {}) do if o.name and o.name:find(n:lower(), 1, true) then named = true end end
                 if named then hits[#hits + 1] = o end
               end
             end
-            break
+            if #hits > 0 then break end
           end
         end
       end
@@ -600,7 +607,7 @@ local function OnUnitTooltip(tt)
   local _, unit = tt:GetUnit()
   unit = ns.Plain(unit)
   if not unit or (UnitIsPlayer and UnitIsPlayer(unit)) then return end
-  local lines = Q.NpcLines(UnitGUID and UnitGUID(unit)) or Q.MobLines(UnitName(unit))
+  local lines = Q.NpcLines(UnitGUID and UnitGUID(unit)) or Q.MobLines(UnitName(unit), UnitGUID and UnitGUID(unit))
   if not lines then return end
   local added = false
   for _, q in ipairs(lines) do
