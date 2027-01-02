@@ -111,7 +111,7 @@ end
 
 -- A quest's objectives with where to find them:
 -- { kind = "kill"|"item"|"object"|"explore", name, points = { [map] = { {x, y, source}, ... } }, npcs = { [id] = true },
---   item = the item's ID for "item" }
+--   item = the item's ID for "item", more = true when more creatures drop it than npcs has }
 function S.ForQuest(qid)
   if not (qid and Lib()) then return nil end
   if cache[qid] ~= nil then return cache[qid] or nil end
@@ -144,7 +144,7 @@ function S.ForQuest(qid)
       local n = 0
       for _, nid in ipairs(Call(I, "npcDrops", o[1]) or {}) do
         n = n + 1
-        if n > MAX_SOURCES then break end
+        if n > MAX_SOURCES then e.more = true; break end
         npc(e.points, nid, e.npcs)
       end
       for _, oid in ipairs(Call(I, "objectDrops", o[1]) or {}) do
@@ -178,6 +178,9 @@ local function LogObjective(qid, e)
   local list = ns.logObjectives[qid]
   if not list or not e or not e.name or e.name == "" then return nil end
   local n = e.name:lower()
+  for _, o in ipairs(list) do -- the exact name first: "Panther" is also in "Young Panther"
+    if o.name and o.name:lower() == n then return o end
+  end
   for _, o in ipairs(list) do
     local on = o.name and o.name:lower()
     if on and on ~= "" and (on == n or on:find(n, 1, true) or n:find(on, 1, true) or Singular(on) == Singular(n)) then return o end
@@ -206,6 +209,17 @@ function S.Open()
     end
   end
   table.sort(out, function(a, b) if a.quest ~= b.quest then return a.quest < b.quest end return a.index < b.index end)
+  return out
+end
+
+-- The log objectives of a quest whose creatures QuestieDB lists in full ({ [objective] = true }):
+-- a creature ForNpc doesn't find for one of these doesn't count for it.
+function S.Known(qid)
+  local out = {}
+  for _, e in ipairs(S.ForQuest(qid) or {}) do
+    local o = next(e.npcs) and not e.more and LogObjective(qid, e)
+    if o then out[o] = true end
+  end
   return out
 end
 

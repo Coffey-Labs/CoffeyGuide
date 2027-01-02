@@ -2447,6 +2447,64 @@ do
   questLog = {}; fire("QUEST_LOG_UPDATE")
   print("QuestieDB: told once, drop chances, places off the route")
 
+  -- Mob names: a place label that only fits in part ("Panthers", a Young Panther) is a guess.
+  do
+    local rows = {
+      [72001] = { { row = { act = "kill", wp = { 1434, 1, 1, "Stranglethorn Tigers" } } } },
+      [72002] = { { row = { act = "kill", wp = { 1434, 1, 1, "Panthers" } } } },
+      [72003] = { { row = { act = "collect", wp = { 1434, 1, 1, "Gorilla" } } } },
+      [72004] = { { row = { act = "collect", wp = { 1444, 1, 1, "Screechers" } } }, { row = { act = "collect", wp = { 1444, 1, 1, "Vale Screechers" } } } },
+    }
+    local realRows = ns.QuestRows
+    local function log(text, have, need) return { { text = text, finished = false, numFulfilled = have, numRequired = need } } end
+    OBJECTIVES[72001] = log("Stranglethorn Tiger slain: 2/10", 2, 10)
+    OBJECTIVES[72002] = log("0/10 Panther slain", 0, 10)
+    OBJECTIVES[72003] = log("Giblets: 0/5", 0, 5)
+    OBJECTIVES[72004] = log("Screecher Spirit slain: 0/3", 0, 3)
+    questLog = { { "Tiger Mastery", 72001 }, { "Panther Mastery", 72002 }, { "Scaring Shaky", 72003 }, { "Screecher Spirits", 72004 } }
+    fire("QUEST_LOG_UPDATE")
+    local function quests(name, npc)
+      local out = {}
+      ns.QuestRows = function(id) return rows[id] end
+      local lines = Q.MobLines(name, npc and ("Creature-0-1-2-3-" .. npc .. "-0000"))
+      ns.QuestRows = realRows
+      for _, q in ipairs(lines or {}) do out[#out + 1] = q.title end
+      return table.concat(out, ",")
+    end
+    assert(quests("Stranglethorn Tiger") == "Tiger Mastery" and quests("Panther") == "Panther Mastery", "the quest's own mob")
+    for _, n in ipairs({ "Elder Stranglethorn Tiger", "Young Stranglethorn Tiger", "Young Panther", "Shadowmaw Panther" }) do
+      assert(quests(n) == "", n .. " doesn't count")
+    end
+    assert(quests("Vale Screecher") == "Screecher Spirits", "a mob the route names in full counts")
+    assert(quests("Elder Gorilla", 7201) == "Scaring Shaky" and quests("Gorilla Runt", 7202) == "Scaring Shaky", "item quests: by the label")
+    local capped = false
+    GetLibQuestieDB = function()
+      return { Quest = { objectives = function(q) if q == 72003 then return { nil, nil, { { 4053, "Giblets" } } } end end },
+        Npc = { name = function() return "Elder Gorilla" end }, Object = {},
+        Item = { npcDrops = function()
+          local l = { 7201 }; if capped then for i = 1, 30 do l[#l + 1] = 7300 + i end end; return l end } }
+    end
+    S._reset()
+    assert(Q.NpcLines("Creature-0-1-2-3-7201-0000") and quests("Gorilla Runt", 7202) == "", "QuestieDB knows who drops it: no guess")
+    assert(quests("Gorilla Runt") == "Scaring Shaky", "no ID to look up: by the label")
+    capped = true; S._reset()
+    assert(quests("Gorilla Runt", 7202) == "Scaring Shaky", "more droppers than we keep: by the label")
+    -- An objective whose name is part of another's: each QuestieDB objective finds its own.
+    OBJECTIVES[72005] = { { text = "Hulking Lion slain: 1/5", finished = false, numFulfilled = 1, numRequired = 5 },
+                          { text = "Lion slain: 3/9", finished = false, numFulfilled = 3, numRequired = 9 } }
+    questLog = { { "Lions", 72005 } }; fire("QUEST_LOG_UPDATE")
+    GetLibQuestieDB = function()
+      return { Quest = { objectives = function(q) if q == 72005 then return { { { 7401, "Lion" }, { 7402, "Hulking Lion" } } } end end },
+        Npc = {}, Item = {}, Object = {} }
+    end
+    S._reset()
+    assert(S.LogFor(72005, 1).have == 3 and S.LogFor(72005, 2).have == 1, "the exact name first")
+    GetLibQuestieDB = nil; S._reset()
+    for id = 72001, 72005 do OBJECTIVES[id] = nil end
+    questLog = {}; fire("QUEST_LOG_UPDATE")
+    print("mob names: only the quest's own mob, QuestieDB's answer is final")
+  end
+
   -- Rounds: exact, and the same as trying every order.
   local R = ns.Router
   math.randomseed(7)

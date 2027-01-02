@@ -4,7 +4,7 @@ local ADDON, ns = ...
 local HBD = LibStub and LibStub("HereBeDragons-2.0", true)
 
 ns.logComplete = {}   -- questID -> true when objectives are complete (ready to turn in)
-ns.logObjectives = {} -- questID -> { { name, done, have, need }, ... } for quests in the log
+ns.logObjectives = {} -- questID -> { { name, done, have, need, slain }, ... } for quests in the log
 
 ns.ACT_ICONS = {
   accept  = "Interface\\GossipFrame\\AvailableQuestIcon",
@@ -103,8 +103,10 @@ local function ParseObjective(text)
   t = t:gsub("^%s*%d+%s*/%s*%d+%s*", "")
   t = t:gsub("%s*:%s*%d+%s*/%s*%d+%s*$", "")
   t = t:gsub("%s*%(%d+%s*/%s*%d+%)%s*$", "")
-  t = t:gsub("%s+slain$", ""):gsub("^%s+", ""):gsub("%s+$", "")
-  return t, tonumber(have), tonumber(need)
+  local bare = t:gsub("%s+slain%s*$", "") -- "Stranglethorn Tiger slain": the mob's own name
+  local slain = bare ~= t
+  t = bare:gsub("^%s+", ""):gsub("%s+$", "")
+  return t, tonumber(have), tonumber(need), slain
 end
 
 ns.ParseObjective = ParseObjective
@@ -575,15 +577,15 @@ function ns.ScanLogCompletion()
       local objs = C_QuestLog and C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(id)
       if type(objs) == "table" and #objs > 0 then
         for _, o in ipairs(objs) do
-          local name, have, need = ParseObjective(o.text)
-          list[#list + 1] = { name = name, done = o.finished and true or false,
+          local name, have, need, slain = ParseObjective(o.text)
+          list[#list + 1] = { name = name, done = o.finished and true or false, slain = slain,
                               have = o.numFulfilled or have, need = o.numRequired or need }
         end
       elseif GetNumQuestLeaderBoards and GetQuestLogLeaderBoard then
         for j = 1, GetNumQuestLeaderBoards(i) or 0 do
           local text, _, finished = GetQuestLogLeaderBoard(j, i)
-          local name, have, need = ParseObjective(text)
-          list[#list + 1] = { name = name, done = finished and true or false, have = have, need = need }
+          local name, have, need, slain = ParseObjective(text)
+          list[#list + 1] = { name = name, done = finished and true or false, slain = slain, have = have, need = need }
         end
       end
       ns.logObjectives[id] = list
