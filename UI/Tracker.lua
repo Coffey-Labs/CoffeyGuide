@@ -900,7 +900,8 @@ local function NowContent(step, idx, cur)
       s = s, i = now, plan = plan, near = near, head = head, sub = sub,
       icon = ns.ACT_ICONS[s.act] or ns.ACT_ICONS.note, count = ns.SubProgress(s),
       onDone = function() ns.MarkSub(step, s, true) end,
-      item = id and s.act ~= "accept" and s.act ~= "turnin" and ns.QuestItem(id) or nil,
+      -- On a turn-in row too while the quest isn't ready: "Ring Shay's bell and lead her back".
+      item = id and s.act ~= "accept" and (s.act ~= "turnin" or ns.TurninReady(s) == false) and ns.QuestItem(id) or nil,
     }
     if id and s.act ~= "turnin" and not near and ns.SoloSkippable(id) then
       c.skip = function() ns.SkipQuest(step, id) end
